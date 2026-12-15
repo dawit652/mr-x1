@@ -32,9 +32,11 @@ for Manchester City vs Bradford City, England League Cup, event 384802768.
 
 ## Next steps, in order
 
-1. Name the remaining market codes (list in the doc). Option A: the UI
-   dictionaries on the CDN `v3.traincdn.com` (host not allowed yet). Option B:
-   compare odds against the match page in the user's browser.
+1. Name the remaining market codes (list in the doc). The site's market-group
+   names are already found (dictionary `v2_betting`, served from 1xbet.et), but
+   they are keyed by slug, not by `G`. Map them by comparing odds with the match
+   page in the user's browser, or get the betting-app bundle (which has the
+   mapping) from a HAR.
 2. Confirm the yes/no order for G=19.
 3. Optional: live-update WebSocket and the 406 list methods, both via a HAR from
    the user.
@@ -42,16 +44,17 @@ for Manchester City vs Bradford City, England League Cup, event 384802768.
 ## What the next session needs
 
 - Network access to `1xbet.et`. It is allowed in this account's "mr-x1" cloud
-  environment; an environment on another account needs it added. Market-name
-  dictionaries may also need `v3.traincdn.com`.
+  environment; an environment on another account needs it added. The CDN
+  `v3.traincdn.com` was also allowed, but nothing needs it: the dictionaries are
+  served from 1xbet.et.
 - GitHub access to `dawit652/mr-x1` and this branch.
 - Python 3, standard library only.
 
 ## Usage limits
 
 - The user asked to keep working until the weekly limit reaches 98%, then hand over.
-- Latest reading (16:58 UTC): 7-day window 95% used (resets 2026-12-18 18:00 UTC),
-  5-hour window 10% (resets 2026-12-15 21:40 UTC).
+- Latest reading (17:01 UTC): 7-day window 95% used (resets 2026-12-18 18:00 UTC),
+  5-hour window 13% (resets 2026-12-15 21:40 UTC).
 
 ## Prompt to resume
 

@@ -143,11 +143,24 @@ headers) from a browser capture: DevTools → Network → Keep log → reload �
 
 ## Still to do
 
-- Name the remaining market codes. The UI dictionaries are listed in config `-1005`
-  (for example `dictionaries/v3_game/en/dictionary_37d5...json`). They are not
-  served from 1xbet.et itself: `/genfiles/dictionaries/...` returns 404 and
-  `/dictionaries/...` redirects. They are probably on the CDN in config `669`,
-  `v3.traincdn.com`, which needs that host allowed in the environment. They may
-  only hold UI text, not market names.
+- Name the remaining market codes. The site's name dictionaries are reachable
+  (see "UI text dictionaries" below), but they key market names by slug, not by
+  the feed's numeric `G`. The `G`-to-slug mapping lives in the betting-app JS,
+  which hasn't been obtained. Alternatives: compare odds with the match page in a
+  browser, or use a HAR capture, which includes the betting-app bundle URLs.
+
+## UI text dictionaries (verified)
+
+- Index of all 212 dictionaries: `GET /translation-api/by-lang/en`. The
+  `data.attributes.dictionaryMap` field is a JSON string mapping id → path.
+  The same paths are in config `-1005`.
+- File: `GET /genfiles/web-app-v2/{path}`, for example
+  `/genfiles/web-app-v2/dictionaries/v2_betting/en/dictionary_47774d7fc27e433bac6f0e2373ad133a.json`.
+  Hashes change with each release, so read the index first.
+- `v2_betting` holds the site's market-group names (`v2_betting_base_groups_*`, 94
+  across all sports and games). Football ones include 1x2, Double chance,
+  Handicap, Individual Total 1/2, Both to score / GG/NG, Correct Score, 1X2&O/U,
+  GG&O/U, 12&GG/NG, 1/2&Goals and Who will score. `main` holds labels such as
+  "Both Teams To Score – Yes/No".
 - Check whether live odds updates are pushed over a WebSocket (browser capture,
   Socket tab).
