@@ -81,7 +81,7 @@ def game(event_id, live=False):
     feed = "LiveFeed" if live else "LineFeed"
     data = json.loads(fetch(f"/service-api/{feed}/GetGameZip", {
         "id": event_id, "lng": "en", "partner": PARTNER, "gr": GROUP,
-        "isSubGames": "true", "GroupEvents": "true", "countevents": 250,
+        "isSubGames": "true", "GroupEvents": "true", "countevents": 2000,  # 250 cuts most markets off
         "grMode": 4, "marketType": 1,
     }))
     if not data.get("Success"):

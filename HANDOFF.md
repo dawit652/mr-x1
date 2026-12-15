@@ -34,6 +34,12 @@ for Manchester City vs Bradford City, England League Cup, event 384802768.
   (87, 88, 89), half-time/full-time (11), another goal (9) and "away scores next"
   (154). Confidence for each code is in the doc's table. The analysis scripts
   weren't committed; the method is described under the table.
+- Session 3 found that `countevents=250` cut a game down to 14 market groups;
+  `countevents=2000` returns all of them (about 200 pre-match). The tool now uses
+  2000. With the full markets, 20 more groups were named (result & total, BTTS &
+  total, highest-scoring half, half results, team to score, exact goals, and others).
+  The weak readings from session 2 are now confirmed: HT/FT order, "over" in
+  87/88/89, and the away side of 27.
 
 ## Not done
 
@@ -51,8 +57,10 @@ for Manchester City vs Bradford City, England League Cup, event 384802768.
    they are keyed by slug, not by `G`. Map them by comparing odds with the match
    page in the user's browser, or get the betting-app bundle (which has the
    mapping) from a HAR.
-2. Confirm the weaker readings: the "over" outcome of 87/88/89, the win sides of 27,
-   the half-time/full-time order of 11, and the two own goal/free kick outcomes of 104.
+2. Many of the remaining groups use minute ranges (`P` = start + end/1000) or a
+   score as `P`. Naming them needs a model with goal timing (for example, goals
+   spread evenly over 90 minutes) and a score-based check. 104's own goal / free
+   kick pair is still open.
 3. Optional: live-update WebSocket and the 406 list methods, both via a HAR from
    the user.
 

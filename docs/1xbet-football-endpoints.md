@@ -67,8 +67,12 @@ The pages also link other sports with the same URL scheme (`/en/line/basketball`
 ### Pre-match odds: `LineFeed/GetGameZip`
 
 ```bash
-curl -s --compressed 'https://1xbet.et/service-api/LineFeed/GetGameZip?id=399952743&lng=en&partner=232&gr=658&isSubGames=true&GroupEvents=true&countevents=250&grMode=4&marketType=1'
+curl -s --compressed 'https://1xbet.et/service-api/LineFeed/GetGameZip?id=399952743&lng=en&partner=232&gr=658&isSubGames=true&GroupEvents=true&countevents=2000&grMode=4&marketType=1'
 ```
+
+`countevents` caps the outcomes returned. At 250 a Premier League game returned 14
+groups. At 2000 it returned all 198 groups (1,166 outcomes, matching `EC`). Keep
+`grMode=4`: `grMode=2` renumbers the groups, so the `G` codes here no longer apply.
 
 `id` is the match id from the page URL. It was verified with 384802768 (Man City vs
 Bradford, 1X2 1.195/9.1/14.5) and 399952743 (West Brom vs Sheffield Utd,
@@ -135,18 +139,38 @@ site's name dictionary wasn't reachable (see below).
 | 2854 | Asian handicap | 3829 home, 3830 away (`P` = that team's handicap) | margin 1.07, sd 0.04–0.05 |
 | 8427 | Home team Asian total | 7778 Over, 7779 Under | sd ≤ 0.05 |
 | 8429 | Away team Asian total | 7780 Over, 7781 Under | sd ≤ 0.04 |
-| 27 | 3-way (European) handicap | 425 draw with home handicap `P` (home + P = away) confirmed; 424 home and 426 away by elimination | Draw: sd 0.08 over 24 prices. The win sides fit loosely, which is expected for long odds |
-| 87 | Total goals: exactly / under / over N | 741 exactly `P`, 743 under `P`, 739 probably over `P` | Exactly and under: sd 0.12. Over is priced between "> P" and "≥ P" |
-| 88 | Home team goals: exactly / under / over N | 751 exactly, 753 under, 749 probably over | Exactly and under: sd 0.05–0.09 |
-| 89 | Away team goals: exactly / under / over N | 764 exactly, 765 under, 763 probably over | Exactly and under: sd 0.08 |
+| 27 | 3-way (European) handicap | 425 draw with home handicap `P` (home + P = away), 426 away (home + P < away), both confirmed; 424 home by elimination | Draw: sd 0.08 over 24 prices. The win sides fit loosely, which is expected for long odds |
+| 87 | Total goals: exactly / under / over N | 741 exactly `P`, 743 under `P`, 739 over `P` | Pre-match: over sd 0.03–0.04, exactly 0.01–0.04 over 20 games. The live fit was looser |
+| 88 | Home team goals: exactly / under / over N | 751 exactly, 753 under, 749 over | Over confirmed on pre-match games (sd < 0.03) |
+| 89 | Away team goals: exactly / under / over N | 764 exactly, 765 under, 763 over | All three confirmed on pre-match games (sd < 0.03) |
 | 9 | Another goal in the match (live) | 215 Yes, 178 No | 2 live matches |
-| 11 | Half-time / full-time | 15–23 = 1/1, 1/X, 1/2, X/1, X/X, X/2, 2/1, 2/X, 2/2 | Order read from one live match's prices (2/2 shortest at 2.5, X/2 2.63, X/X 5.5, 2/1 longest at 67); not tested across matches |
+| 11 | Half-time / full-time | 15–23 = 1/1, 1/X, 1/2, X/1, X/X, X/2, 2/1, 2/X, 2/2; 2858 and 2859 are extras (1H 1 & 2H 2, 1H 2 & 2H 1) | 1/1, X/1, X/2 and 2/2 fit within sd 0.011–0.036 over 20 pre-match games; the long-odds outcomes fit the same order |
 | 154 | Away team scores the next goal? | 477 Yes, 475 No (the two always sum to about 1.08); 476 unknown | 477 fits the goal model within sd 0.028 over 5 live matches |
+
+| 18 | Highest-scoring half | 188 1st half, 189 equal, 190 2nd half | sd 0.011–0.019 over 20 pre-match games |
+| 32 | Goal in both halves | 478 Yes, 479 No | sd 0.012 |
+| 43 | Home team wins at least one half | 504 Yes, 505 No | sd 0.011 |
+| 44 | Away team wins at least one half | 506 Yes, 507 No | sd 0.019 |
+| 71 | 1st-half result & 2nd-half result | 669 1/1, 668 1/X, 667 1/2, 666 X/1, 665 X/X, 673 X/2, 671 2/1, 672 2/X, 670 2/2 | sd 0.011–0.043, except X/X (665), which is left over by elimination |
+| 2422 | Home team's highest-scoring half | 2808 1st, 2809 equal, 2810 2nd | 2 of 3 fit within sd 0.03 |
+| 2424 | Away team's highest-scoring half | 2811 1st, 2812 equal, 2813 2nd | sd < 0.03 |
+| 2663 | Home win or 1X & total | 196 W1 & under `P`, 197 W1 & over, 198 1X & under, 199 1X & over; 206–209 are their "No" sides (e.g. 206 = X2 or over) | sd 0.01–0.03 |
+| 2665 | Away win or X2 & total | 191 W2 & under, 192 W2 & over, 193 X2 & under, 194 X2 & over; 211–214 are the "No" sides | sd 0.01–0.05 |
+| 2667 | Draw & total | 201 X & under, 203 X & over; 202 and 204 are the "No" sides | sd 0.01–0.03 |
+| 2444 | Both teams to score & total | 3523 BTTS & over `P`, 3525 BTTS & under; 3524 and 3526 are the "No" sides | sd 0.01–0.02 |
+| 858 | No BTTS & total | 1820 no BTTS & under `P`, 1822 no BTTS & over; 1821 and 1823 are the "No" sides | sd ≤ 0.02 |
+| 2866 / 2867 | Away / home team to score | 205 away Yes, 200 No; 210 home Yes, 195 No | sd 0.03 |
+| 3309 / 3311 | Home / away team scores exactly `P` | 4555 / 4563 Yes; 4556 / 4564 No | sd 0.01–0.02 |
+| 9939 | Total goals exactly `P` | 4548 exactly `P` (others in the group unclear) | sd 0.01–0.03 |
+| 6681, 10037, 10038 | Team scores in both halves | 5194 and 486 home Yes; 488 away Yes; the other outcome in each is No | sd 0.02–0.03 |
+| 10161 | Draw: yes/no | 179 Yes, 216 No | 216 fits "no draw" within sd 0.02 |
+| 303 / 305 | Probably the result / double chance at minute `P` (`P` = 15, 30, 60, 75) | 1189 / 1190 / 1191 = 1 / X / 2; 1192 / 1193 / 1194 = 1X / 12 / X2 | They fit the half-time and 2nd-half results with sd 0.01–0.03, which a model with no minute-level detail can't tell apart from "at minute P" |
+| 763 | Probably both teams to score by minute `P` | 1503 Yes, 1504 No | Same caveat as 303 |
 
 The pre-match sample used 21 matches from 7 leagues. Each was checked against a Poisson goal model fitted to its own 1X2 and totals, splitting the match 45/55 between halves. The live checks used the live matches available at the time, with the model fitted from the current score. `sd` is the spread of log(implied ÷ model) across matches: a small, steady spread means the name fits.
 
 
-Still unmapped: 2663 (one pre-match game), 3559, 3561, 96 and 309 (`P` looks like a minute range), 852, 854, 2987/2989, 2422, 2424, and the live-only codes seen once (18, 44, 49, 60, 1032, 3309, 3311, 7961, 9429, 9913, 9939, 10044, 10045, 10106, 10161, 10190). The site's own market names are listed under "UI text
+Still unmapped (a full pre-match game has about 200 groups; these are the ones seen often): 3559, 3561, 12 and 13 (`P` = minute range, e.g. 16.03 = minutes 16–30), 34, 49, 60, 73, 75, 104's own goal / free kick pair, 281/283 (`P` 9.5/10.5), 2412/2414/2416, 2876/2878/2888/2890/9107 (`P` is a score), 9151/9152/9346/9380/9381 (minute ranges), the 10032–10108 two-way specials, and 96 and 309 (`P` looks like a minute range), 852, 854, 2987/2989, 2422, 2424, and the live-only codes seen once (18, 44, 49, 60, 1032, 3309, 3311, 7961, 9429, 9913, 9939, 10044, 10045, 10106, 10161, 10190). The site's own market names are listed under "UI text
 dictionaries".
 `tools/football_feed.py game` prints the named markets at their main line.
 
