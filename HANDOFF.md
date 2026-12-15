@@ -42,8 +42,9 @@ for Manchester City vs Bradford City, England League Cup, event 384802768.
   87/88/89, and the away side of 27.
 - Session 4 named the goal-timing and score markets. The bookmaker's time profile
   was read from G=887 (share of goals per 15-minute interval; the same in every
-  match to within 0.006). A simulation then gave each goal a minute, and 45 more
-  groups were checked against it: goals, team goals and results by minute, time of
+  match to within 0.006). A simulation then gave each goal a minute. With it, 44
+  more groups were named and three probable ones (303, 305, 763) were confirmed:
+  goals, team goals and results by minute, time of
   the first / 2nd / last goal, team's first goal, sum of goal minutes, race to N,
   winning margin, goals in a row, and others. The `P` encodings for minutes and
   scores are tabled in the doc. G=154 is now read as "last goal" (probable), not
