@@ -121,16 +121,32 @@ site's name dictionary wasn't reachable (see below).
 | 62 | Away team total | 13 Over, 14 Under | Bradford over 0.5 at 1.78 |
 | 136 | Correct score | 731 (3786 probably "any other") | `P` = home + away/1000: 1.001 = 1:1, 0.002 = 0:2, no `P` = 0:0. 0:0 at 11.6 matches "no 1st goal" in G=20 |
 | 20 | Which team scores goal N | 388 home, 389 away, 390 no such goal (`P` = goal number) | "No 2nd goal" 7.44 = Under 1.5 (G=17) 7.44; "no 1st goal" 11.6 = 0:0 |
-| 19 | Both teams to score | 180 Yes, 181 No (confirmed); 11273 / 11274 with `P=2` is a second yes/no line, not yet named | Brentford–Newcastle: Yes 1.51, No 2.42. The `P=2` line (3.715 / 1.235) isn't 1st-half BTTS, which the 1st-half sub-game prices at 3.48 / 1.27 |
+| 19 | Both teams to score | 180 Yes, 181 No; 11273 Yes / 11274 No with `P=N` = each team scores N+ goals | Yes matches the goal model within sd 0.008 over 20 matches. `P` = 2, 3, 4 all occur; the 2+ reading fits best (sd 0.04) |
 | 8863 | Short correct-score list (up to 3:3) | 8617 score (`P` as in G=136), 8618 probably "any other score" | Every score has the same price as G=136, in the full match and in the 1st-half sub-game |
 | 104 | How goal N is scored | 818 shot (1.32), 819 header (5.1), 821 penalty (7.9), 2488 no goal (11.6); 820 (35) and 822 (22) are own goal and free kick, order unconfirmed (`P` = goal number) | Brentford–Newcastle, `P=1`. "No goal" 11.6 = 0:0 in G=136 |
-| 11581 | Probably a 1X2 variant | 16684 / 16685 / 16686 | 1.147 / 9.1 / 14, close to G=1 |
+| 11581 | 1X2 at a higher margin | 16684 home, 16685 draw, 16686 away | Same probabilities as G=1 (sd 0.02–0.04 over 20 matches), overround 5.3% against G=1's 1.5% |
 | 100 | Probably to qualify (cup tie) | 794 home, 795 away | 1.09 / 7.4 on a League Cup match |
+| 11212 | Result & both teams to score | Yes: 15770 home win, 15772 draw, 15771 away win. No (the complement): 15773, 15775, 15774. With `P=N` (15776–15781): the same, with each team scoring N+ | Each of the six base outcomes fits within sd 0.004–0.07 over 20 matches. "No" is "not (result and both score)", e.g. 15773 = X2 or no BTTS |
+| 11412 | Double chance & both teams to score | Yes: 16259 1X, 16258 12, 16260 X2. No (the complement): 16262, 16261, 16263. `P=N` variant 16264–16269 | Fits within sd 0.007–0.019 over 20 matches |
+| 14 | Total goals odd/even | 182 Even, 183 Odd | sd 0.016 over 7 live matches |
+| 91 | Home team goals odd/even | 755 Even, 757 Odd | 3 live matches |
+| 92 | Away team goals odd/even | 766 Even, 767 Odd | 3 live matches |
+| 99 | Asian total | 3827 Over, 3828 Under (`P` = line, quarter lines split the stake) | Settled as Asian lines: margin 1.03–1.09, sd ≤ 0.05 over 28 live prices |
+| 2854 | Asian handicap | 3829 home, 3830 away (`P` = that team's handicap) | margin 1.07, sd 0.04–0.05 |
+| 8427 | Home team Asian total | 7778 Over, 7779 Under | sd ≤ 0.05 |
+| 8429 | Away team Asian total | 7780 Over, 7781 Under | sd ≤ 0.04 |
+| 27 | 3-way (European) handicap | 425 draw with home handicap `P` (home + P = away) confirmed; 424 home and 426 away by elimination | Draw: sd 0.08 over 24 prices. The win sides fit loosely, which is expected for long odds |
+| 87 | Total goals: exactly / under / over N | 741 exactly `P`, 743 under `P`, 739 probably over `P` | Exactly and under: sd 0.12. Over is priced between "> P" and "≥ P" |
+| 88 | Home team goals: exactly / under / over N | 751 exactly, 753 under, 749 probably over | Exactly and under: sd 0.05–0.09 |
+| 89 | Away team goals: exactly / under / over N | 764 exactly, 765 under, 763 probably over | Exactly and under: sd 0.08 |
+| 9 | Another goal in the match (live) | 215 Yes, 178 No | 2 live matches |
+| 11 | Half-time / full-time | 15–23 = 1/1, 1/X, 1/2, X/1, X/X, X/2, 2/1, 2/X, 2/2 | Order read from one live match's prices (2/2 shortest at 2.5, X/2 2.63, X/X 5.5, 2/1 longest at 67); not tested across matches |
+| 154 | Away team scores the next goal? | 477 Yes, 475 No (the two always sum to about 1.08); 476 unknown | 477 fits the goal model within sd 0.028 over 5 live matches |
 
-Seen but not yet named: 11212 (9 outcomes in three triples, T 15770–15778, last triple has `P=2`) and 11412 (12 outcomes, T 16258–16269, half with `P=2`).
+The pre-match sample used 21 matches from 7 leagues. Each was checked against a Poisson goal model fitted to its own 1X2 and totals, splitting the match 45/55 between halves. The live checks used the live matches available at the time, with the model fitted from the current score. `sd` is the spread of log(implied ÷ model) across matches: a small, steady spread means the name fits.
 
-Still unmapped: 2663, 3559, 3561, 99, 2854, 8427, 8429, 14, 96, 9,
-11, 2422, 2424 and 27. The site's own market names are listed under "UI text
+
+Still unmapped: 2663 (one pre-match game), 3559, 3561, 96 and 309 (`P` looks like a minute range), 852, 854, 2987/2989, 2422, 2424, and the live-only codes seen once (18, 44, 49, 60, 1032, 3309, 3311, 7961, 9429, 9913, 9939, 10044, 10045, 10106, 10161, 10190). The site's own market names are listed under "UI text
 dictionaries".
 `tools/football_feed.py game` prints the named markets at their main line.
 

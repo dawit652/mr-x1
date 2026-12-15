@@ -97,6 +97,12 @@ MARKETS = {
     2: ("Handicap", {7: "Home", 8: "Away"}),
     15: ("Home team total", {11: "Over", 12: "Under"}),
     62: ("Away team total", {13: "Over", 14: "Under"}),
+    19: ("Both teams to score", {180: "Yes", 181: "No"}),
+    14: ("Total goals odd/even", {182: "Even", 183: "Odd"}),
+    99: ("Asian total", {3827: "Over", 3828: "Under"}),
+    2854: ("Asian handicap", {3829: "Home", 3830: "Away"}),
+    8427: ("Home team Asian total", {7778: "Over", 7779: "Under"}),
+    8429: ("Away team Asian total", {7780: "Over", 7781: "Under"}),
 }
 
 
@@ -127,7 +133,9 @@ def print_game(v):
         if not known:
             continue
         name, sides = known
-        columns = group.get("E", [])
+        # Keep only the named outcomes: some groups mix in other lines (G=19 has a P=2 pair).
+        columns = [[o for o in col if o["T"] in sides] for col in group.get("E", [])]
+        columns = [col for col in columns if col]
         has_lines = any("P" in o for col in columns for o in col)
         picked = main_line(columns) if has_lines else [o for col in columns for o in col]
         parts = []
@@ -135,7 +143,7 @@ def print_game(v):
             line = ""
             if has_lines:
                 p = o.get("P", 0)  # the feed leaves out P when the line is 0
-                line = f" {p:+g}" if group["G"] == 2 else f" {p:g}"
+                line = f" {p:+g}" if group["G"] in (2, 2854) else f" {p:g}"
             parts.append(f"{sides.get(o['T'], o['T'])}{line}={o['C']}")
         print(f"{name}: " + "  ".join(parts))
     groups = [(g.get("G"), sum(len(row) for row in g.get("E", []))) for g in v.get("GE", [])]

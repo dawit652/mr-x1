@@ -23,7 +23,17 @@ for Manchester City vs Bradford City, England League Cup, event 384802768.
   total goals (17), handicap (2), team totals (15, 62), both teams to score
   (19: 180 Yes, 181 No, confirmed), how goal N is scored (104) and a short
   correct-score list (8863). `P` is the line and `CE=1` flags the main line. The tool's `game`
-  command prints 1X2, double chance, totals and handicap at their main line.
+  command prints 1X2, double chance, both teams to score, totals, handicap, odd/even
+  and the Asian lines at their main line.
+- Session 2 (`claude/peaceful-bohr-6z1fwb`) named most of the rest by fitting a
+  Poisson goal model to each match and checking which candidate market's prices
+  agree with it across 21 pre-match and up to 10 live matches: result & BTTS
+  (11212), double chance & BTTS (11412), the BTTS `P=N` line (each team N+),
+  1X2 at a higher margin (11581), Asian total, Asian handicap and Asian team totals
+  (99, 2854, 8427, 8429), odd/even (14, 91, 92), 3-way handicap (27), exact goals
+  (87, 88, 89), half-time/full-time (11), another goal (9) and "away scores next"
+  (154). Confidence for each code is in the doc's table. The analysis scripts
+  weren't committed; the method is described under the table.
 
 ## Not done
 
@@ -35,12 +45,14 @@ for Manchester City vs Bradford City, England League Cup, event 384802768.
 
 ## Next steps, in order
 
-1. Name the remaining market codes (list in the doc). The site's market-group
+1. Name the remaining market codes (list in the doc, "Still unmapped"). Most are
+   live-only or time-based (96, 309). The site's market-group
    names are already found (dictionary `v2_betting`, served from 1xbet.et), but
    they are keyed by slug, not by `G`. Map them by comparing odds with the match
    page in the user's browser, or get the betting-app bundle (which has the
    mapping) from a HAR.
-2. Name the second G=19 line (T 11273/11274, `P=2`) and G=11212 / G=11412.
+2. Confirm the weaker readings: the "over" outcome of 87/88/89, the win sides of 27,
+   the half-time/full-time order of 11, and the two own goal/free kick outcomes of 104.
 3. Optional: live-update WebSocket and the 406 list methods, both via a HAR from
    the user.
 
