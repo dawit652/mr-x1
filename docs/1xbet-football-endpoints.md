@@ -307,6 +307,18 @@ most lines; long-odds lines are noisier.
 The 0.5 lines equal both-teams-to-score combinations (home win & away over 0.5 =
 home win & BTTS), so prices can't tell which wording the site uses.
 
+#### Result & total corners
+
+`P` is the total-corners line. In all 10 matches that offer these groups it is the main
+line of the game's Corners sub-game (its `G` = 17, at 9.5 or 10.5). They were checked as
+P(result) from the goal model times P(corners over `P`) from the Corners sub-game's
+odds, taking the two as independent.
+
+| `G` | Market | `T` codes | Notes |
+|---|---|---|---|
+| 281 | Draw & total corners over/under `P` | 1133 draw & over, 1131 draw & under; 1134 and 1132 are their "No" sides | sd 0.021 / 0.059 |
+| 283 | Win & total corners over/under `P` | 1137 home win & over, 1135 home win & under, 1141 away win & over, 1139 away win & under; 1136, 1138, 1140 and 1142 are their "No" sides | sd 0.030–0.088 |
+
 #### Probable
 
 | `G` | Market | `T` codes | Notes |
@@ -340,16 +352,16 @@ markets"; those may be about other events, such as cards, corners or penalties.
 - 3007 (three yes/no pairs), 3011 ("Total" tab; `P` = 50.015 and 150.005),
   829 ("Result + Total" tab; two pairs at 2.5), 10060 / 10061 (a home / away pair)
   and 864's 2833 / 2835.
-- Other two-way specials, in no tab: 61, 281/283, 2440, 7875–7881, 8201, 8213,
+- Other two-way specials, in no tab: 61, 2440, 7875–7881, 8201, 8213,
   9313–9316, 9404–9408, 9418, 9422–9428, 9894, 9897, 9898, 9929/9930, 9972, 10039,
   10040, 10044–10048, 10062–10105, 10262, 10577, 11607/11608, 11619.
 - About 40 more groups appear in fewer than 10 of the 21 matches.
 - Seen only in earlier samples: 96, 854, 3559, 3561, and the live-only 1032, 7961, 9913,
   10190.
 
-Coverage of the 21 pre-match matches: 112 of 212 groups are named and 8 more are
-probable, which is 85% of all outcomes. Of the 167 groups seen in at least 10 matches,
-50 are left.
+Coverage of the 21 pre-match matches: 114 of 212 groups are named and 8 more are
+probable, which is 86% of all outcomes. Of the 167 groups seen in at least 10 matches,
+48 are left.
 
 The site's own market names are listed under "UI text dictionaries".
 `tools/football_feed.py game` prints the named markets at their main line. With
