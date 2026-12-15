@@ -1,6 +1,7 @@
 # Handoff: 1xbet.et football endpoint discovery
 
-Status at 2026-12-15 ~17:00 UTC. Branch: `claude/eloquent-meitner-sf9egu`.
+Status at 2026-12-15 ~17:00 UTC. Branch: `claude/eloquent-meitner-sf9egu`, continued on
+`claude/peaceful-bohr-6z1fwb` (second account, 2026-12-15 evening).
 
 ## Goal
 
@@ -19,8 +20,9 @@ for Manchester City vs Bradford City, England League Cup, event 384802768.
 - Sample response: `samples/GetGameZip_384802768.json`.
 - Market codes mapped from odds patterns: 1X2 (G=1), double chance (8), correct
   score (136, `P` = home + away/1000), goal N scorer (20),
-  total goals (17), handicap (2), team totals (15, 62), and probably both teams
-  to score (19). `P` is the line and `CE=1` flags the main line. The tool's `game`
+  total goals (17), handicap (2), team totals (15, 62), both teams to score
+  (19: 180 Yes, 181 No, confirmed), how goal N is scored (104) and a short
+  correct-score list (8863). `P` is the line and `CE=1` flags the main line. The tool's `game`
   command prints 1X2, double chance, totals and handicap at their main line.
 
 ## Not done
@@ -38,14 +40,14 @@ for Manchester City vs Bradford City, England League Cup, event 384802768.
    they are keyed by slug, not by `G`. Map them by comparing odds with the match
    page in the user's browser, or get the betting-app bundle (which has the
    mapping) from a HAR.
-2. Confirm the yes/no order for G=19.
+2. Name the second G=19 line (T 11273/11274, `P=2`) and G=11212 / G=11412.
 3. Optional: live-update WebSocket and the 406 list methods, both via a HAR from
    the user.
 
 ## What the next session needs
 
-- Network access to `1xbet.et`. It is allowed in this account's "mr-x1" cloud
-  environment; an environment on another account needs it added. The CDN
+- Network access to `1xbet.et`. It is now allowed in the "mr-x1" cloud
+  environment on both accounts. The CDN
   `v3.traincdn.com` was also allowed, but nothing needs it: the dictionaries are
   served from 1xbet.et.
 - GitHub access to `dawit652/mr-x1` and this branch.

@@ -121,12 +121,15 @@ site's name dictionary wasn't reachable (see below).
 | 62 | Away team total | 13 Over, 14 Under | Bradford over 0.5 at 1.78 |
 | 136 | Correct score | 731 (3786 probably "any other") | `P` = home + away/1000: 1.001 = 1:1, 0.002 = 0:2, no `P` = 0:0. 0:0 at 11.6 matches "no 1st goal" in G=20 |
 | 20 | Which team scores goal N | 388 home, 389 away, 390 no such goal (`P` = goal number) | "No 2nd goal" 7.44 = Under 1.5 (G=17) 7.44; "no 1st goal" 11.6 = 0:0 |
-| 19 | Probably both teams to score | 180 / 181 (yes/no order unconfirmed); 11273 / 11274 with `P=2` | Two outcomes near evens |
-| 8863 | Probably a short correct-score list | 8617, 8618 | Same prices as G=136 for the same scores |
+| 19 | Both teams to score | 180 Yes, 181 No (confirmed); 11273 / 11274 with `P=2` is a second yes/no line, not yet named | Brentford–Newcastle: Yes 1.51, No 2.42. The `P=2` line (3.715 / 1.235) isn't 1st-half BTTS, which the 1st-half sub-game prices at 3.48 / 1.27 |
+| 8863 | Short correct-score list (up to 3:3) | 8617 score (`P` as in G=136), 8618 probably "any other score" | Every score has the same price as G=136, in the full match and in the 1st-half sub-game |
+| 104 | How goal N is scored | 818 shot (1.32), 819 header (5.1), 821 penalty (7.9), 2488 no goal (11.6); 820 (35) and 822 (22) are own goal and free kick, order unconfirmed (`P` = goal number) | Brentford–Newcastle, `P=1`. "No goal" 11.6 = 0:0 in G=136 |
 | 11581 | Probably a 1X2 variant | 16684 / 16685 / 16686 | 1.147 / 9.1 / 14, close to G=1 |
 | 100 | Probably to qualify (cup tie) | 794 home, 795 away | 1.09 / 7.4 on a League Cup match |
 
-Still unmapped: 11212, 11412, 104, 2663, 3559, 3561, 99, 2854, 8427, 8429, 14, 96, 9,
+Seen but not yet named: 11212 (9 outcomes in three triples, T 15770–15778, last triple has `P=2`) and 11412 (12 outcomes, T 16258–16269, half with `P=2`).
+
+Still unmapped: 2663, 3559, 3561, 99, 2854, 8427, 8429, 14, 96, 9,
 11, 2422, 2424 and 27. The site's own market names are listed under "UI text
 dictionaries".
 `tools/football_feed.py game` prints the named markets at their main line.
