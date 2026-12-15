@@ -17,10 +17,11 @@ for Manchester City vs Bradford City, England League Cup, event 384802768.
 - `tools/football_feed.py`: CLI with `leagues` (207), `matches <leagueId>`, `live`
   and `game <id> [--live] [--json]`. Every command was tested.
 - Sample response: `samples/GetGameZip_384802768.json`.
-- Main market codes mapped from odds patterns: 1X2 (G=1), double chance (8),
+- Market codes mapped from odds patterns: 1X2 (G=1), double chance (8), correct
+  score (136, `P` = home + away/1000), goal N scorer (20),
   total goals (17), handicap (2), team totals (15, 62), and probably both teams
   to score (19). `P` is the line and `CE=1` flags the main line. The tool's `game`
-  command prints them at their main line.
+  command prints 1X2, double chance, totals and handicap at their main line.
 
 ## Not done
 

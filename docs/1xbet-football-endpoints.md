@@ -119,10 +119,16 @@ site's name dictionary wasn't reachable (see below).
 | 2 | Handicap | 7 home, 8 away (`P` = handicap) | Home −5.5 at 11.6, away +5.5 at 1.001; ±0 matches draw-no-bet |
 | 15 | Home team total | 11 Over, 12 Under | Man City over 1.5 at 1.18 |
 | 62 | Away team total | 13 Over, 14 Under | Bradford over 0.5 at 1.78 |
-| 19 | Probably both teams to score | 180 / 181 (yes/no order unconfirmed) | Two outcomes near evens |
+| 136 | Correct score | 731 (3786 probably "any other") | `P` = home + away/1000: 1.001 = 1:1, 0.002 = 0:2, no `P` = 0:0. 0:0 at 11.6 matches "no 1st goal" in G=20 |
+| 20 | Which team scores goal N | 388 home, 389 away, 390 no such goal (`P` = goal number) | "No 2nd goal" 7.44 = Under 1.5 (G=17) 7.44; "no 1st goal" 11.6 = 0:0 |
+| 19 | Probably both teams to score | 180 / 181 (yes/no order unconfirmed); 11273 / 11274 with `P=2` | Two outcomes near evens |
+| 8863 | Probably a short correct-score list | 8617, 8618 | Same prices as G=136 for the same scores |
+| 11581 | Probably a 1X2 variant | 16684 / 16685 / 16686 | 1.147 / 9.1 / 14, close to G=1 |
+| 100 | Probably to qualify (cup tie) | 794 home, 795 away | 1.09 / 7.4 on a League Cup match |
 
-Still unmapped: 11581, 100, 11212, 11412, 20, 104, 8863, 136, 2663, 3559, 3561, 99,
-2854, 8427, 8429, 14, 96, 9, 11, 2422, 2424 and 27.
+Still unmapped: 11212, 11412, 104, 2663, 3559, 3561, 99, 2854, 8427, 8429, 14, 96, 9,
+11, 2422, 2424 and 27. The site's own market names are listed under "UI text
+dictionaries".
 `tools/football_feed.py game` prints the named markets at their main line.
 
 ## Not working (HTTP 406)
