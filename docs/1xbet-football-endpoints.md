@@ -21,6 +21,7 @@ python3 tools/football_feed.py matches 105759   # England. Championship
 python3 tools/football_feed.py live
 python3 tools/football_feed.py game 399952743
 python3 tools/football_feed.py game 399952743 --timing   # adds goal-timing markets
+python3 tools/football_feed.py game 399952743 --tab 12     # one market tab (Result + Total)
 python3 tools/football_feed.py game <live id> --live
 ```
 
@@ -75,6 +76,28 @@ curl -s --compressed 'https://1xbet.et/service-api/LineFeed/GetGameZip?id=399952
 groups. At 2000 it returned all 198 groups (1,166 outcomes, matching `EC`). Keep
 `grMode=4`: `grMode=2` renumbers the groups, so the `G` codes here no longer apply.
 
+`marketType` picks one of the site's market tabs. The tab names and ids come from the
+match page's server-rendered HTML, which shows them as filter buttons with outcome
+counts. Each id returns only that tab's groups (verified on three games: Premier League,
+La Liga, Bundesliga). Ids 9–11 and 14–40 returned no groups.
+
+| `marketType` | Tab | Groups in it |
+|---|---|---|
+| 0 or 1 | All markets | Everything (about 200 groups) |
+| 2 | Popular | 1, 2, 8, 11, 15, 17, 18, 19, 27, 62, 136, 275, 829, 2663, 2665, 10032, 10033, 10034 |
+| 3 | Total | 14, 15, 17, 62, 87, 88, 89, 91, 92, 901, 3011, 3309, 3311, 9934, 9935 |
+| 4 | Handicap | 2 |
+| 5 | Players | 158 |
+| 6 | Goals | 12, 13, 19, 20, 32, 60, 104, 136, 160, 162, 800, 860, 887, 2418, 2456, 2458, 2851, 10049, 10050 |
+| 7 | Intervals | 12, 13, 303, 305, 309, 887, 9151, 9152, 10041, 10042 |
+| 8 | Other | 60 |
+| 12 | Result + Total | 829, 858, 2663, 2665, 2667, 2851, 2987, 2989, 3005, 3009, 9429–9433, 10106, 10107 |
+| 13 | Asian markets | 99, 2854, 8427, 8429 |
+
+Only 72 of the 199 groups seen on those three games are in a tab besides "All
+markets". The tabs gave the analysis below a hint (a group in "Result + Total" is a goal
+market), but not names.
+
 `id` is the match id from the page URL. It was verified with 384802768 (Man City vs
 Bradford, 1X2 1.195/9.1/14.5) and 399952743 (West Brom vs Sheffield Utd,
 1.89/3.44/3.99). An earlier test with `partner=658` and no `gr` also returned data.
@@ -103,7 +126,7 @@ A sample is in `samples/GetGameZip_384802768.json`.
 | `S` | 1797364800 | Kick-off, Unix seconds UTC (the site shows UTC+3) |
 | `EC` | 1323 | Number of outcomes |
 | `MIS` | `[{K, V}]` | Match info: K=1 round, K=2 venue, K=9 temperature, K=11 country |
-| `GE` | `[{G, GS, E: [[outcome]]}]` | Markets grouped by `G` |
+| `GE` | `[{G, GS, E: [[outcome]]}]` | Markets grouped by `G`. `GS` is constant for a `G`, except that 883, 9313, 9314, 9418 and 9429 come as several entries per game, one per `GS`, each with its own outcomes. Key markets by (`G`, `GS`) |
 | `SG` | `[{I, CI, PN, TG, ...}]` | Sub-games: halves, corners, player duels, ... |
 | `SC` (live) | `{"FS": {"S1": 1, "S2": 1}, "PS": [...], "CP": 2, "CPS": "Half-time", "TS": 2700}` | Score: `FS` full score (a zero side is omitted), `PS` per period, `CP` current period, `CPS` status text, `TS` elapsed seconds |
 
@@ -234,8 +257,11 @@ checked at that line: the model should give each side about the same chance ther
 | 2888 / 2890 | Half of the home / away team's x-th goal | 4406 / 4407 in half y, 4408 / 4409 the team has no x-th goal | x + y/1000, or x |
 | 34 | Time of the 2nd goal | 483 minutes 1–55, 484 56–90, 485 no 2nd goal | Interval |
 | 10035 | Time of the last goal | 837 in minutes a–b (split near minute 75), 962 no goal | Interval |
-| 9348 | Sum of the goal minutes: over/under | 10010 Over, 10011 Under (order probable) | Line. Each match's lines sit at the model's median: P(over) = 0.50, sd 0.018 over 37 lines |
+| 9348 | Sum of the goal minutes: over/under | 10010 Over, 10011 Under | Line. Implied P(over) matches the model within sd 0.018 over 37 lines |
 | 2740 | Probably the first goal comes after minute 10 (6 matches) | 3573 Yes, 3572 probably No | 10 |
+| 9934 / 9935 | Sum of the home / away team's goal minutes: over/under | 12158 / 12160 Over, 12159 / 12161 Under | Line set per match (Bayern at home 131.5, Bournemouth's opponents away 21.5). Within sd 0.010 / 0.015 over 17 matches |
+| 10041 / 10042 | Minutes the home / away team is in the lead: over/under | 1029 / 1031 Over, 1030 / 1032 Under | Line set per match. When the other side is clearly stronger, 10042 sits at 0.5 with uneven odds. Within sd 0.010 / 0.008 over 17 matches |
+| 10043 | Minutes the scores are level: over/under | 1033 Over, 1034 Under | Line set per match, 29.5–43.5. Within sd 0.011 over 20 matches |
 
 #### Score and goal-count markets
 
@@ -251,6 +277,35 @@ checked at that line: the model should give each side about the same chance ther
 | 8931 | Goals of the higher-scoring team: over/under | 8788 Over, 8789 Under | |
 | 2880 / 2882 | Home / away team scores `P` goals in a row | 1125 / 1127 Yes, 1126 / 1128 No | `P` = 2–4 |
 | 3493 | Either team scores `P` goals in a row | 4852 Yes, 4853 No | `P` = 2–4 |
+| 275 | Winning margin, either team | 4850 decided by exactly `P` goals, 4918 by `P` or more; 4851 and 4919 are their "No" sides | `P` = 1–3. sd 0.017–0.024 at `P` = 1 and 2, looser at 3 |
+| 852 | A team wins to nil | 1808 Yes, 1809 No | sd 0.021 / 0.010 |
+| 3009 | 2nd-half result & 2nd-half total over 1.5 | 3996 home wins the 2nd half and it has 2+ goals, 4000 the same for away; 3997 and 4001 are their "No" sides | sd 0.035 / 0.054 |
+
+#### Result & team total (keyed by `GS`)
+
+These groups come from the "Result + Total" tab. They were checked with exact
+Poisson probabilities per team and half instead of the simulation (same fitted rates).
+Each row is one (`G`, `GS`) market: 9429 holds three of them. `P` is the team-total line,
+0.5–2.5 where several lines are offered. Each named side fits within sd 0.006–0.05 at
+most lines; long-odds lines are noisier.
+
+| `G` | `GS` | Market | `T` codes |
+|---|---|---|---|
+| 2987 | 1065 | Home win & home goals over/under `P` | 3973 win & over, 10334 win & under; 3974 and 10335 are their "No" sides |
+| 2989 | 1066 | Away win & away goals over/under `P` | 3975 win & over, 10336 win & under; 3976 and 10337 "No" |
+| 10106 | 3277 | 1X & home goals over/under `P` | 10338 over, 10340 under; 10339 and 10341 "No" |
+| 9429 | 3278 | X2 & away goals over/under `P` | 10342 over, 10344 under; 10343 and 10345 "No" |
+| 9430 | 3279 | Draw & home over 0.5 (a scoring draw) | 10346 Yes, 10347 No |
+| 9431 | 3280 | Draw & away over 0.5 (the same event, same prices) | 10350 Yes, 10351 No |
+| 9432 | 3281 | Home win & away over 0.5 | 10358 Yes, 10359 No |
+| 9433 | 3282 | Away win & home over 0.5 | 10362 Yes, 10363 No |
+| 10107 | 3283 | X2 & home over 0.5 | 10366 Yes, 10367 No |
+| 9429 | 3284 | 1X & away over 0.5 | 10370 Yes, 10371 No |
+| 10108 | 3289 | 12 & home over 0.5 | 10382 Yes, 10383 No |
+| 9429 | 3290 | 12 & away over 0.5 | 10386 Yes, 10387 No |
+
+The 0.5 lines equal both-teams-to-score combinations (home win & away over 0.5 =
+home win & BTTS), so prices can't tell which wording the site uses.
 
 #### Probable
 
@@ -259,7 +314,6 @@ checked at that line: the model should give each side about the same chance ther
 | 9107 | Score X:Y at some point in the match | 9250 Yes, 9251 No | `P` = score |
 | 8097 | Score X:Y or Y:X at some point | 7171 | `P` = two scores |
 | 3265 | One of three correct scores | 7197 | `P` = three scores |
-| 158 | The team that scores first wins | 966 Yes, 965 No | 6 matches |
 | 10034 | A team wins from behind | 1810 Yes, 1811 No | 1810: margin 1.17, sd 0.039 |
 | 9322 | Team to score | 9957 home Yes, 9956 home No, 9955 away Yes, 9954 away No | |
 | 73 | Goal specials | 662 goal in the match, 658 goal in the 1st half, 660 goal in the 2nd half, 656 goal in both halves, 664 probably no goal | 654, 655, 657, 659, 661 and 663 unclear |
@@ -267,33 +321,40 @@ checked at that line: the model should give each side about the same chance ther
 ### Still unmapped
 
 Most of these appear in at least 10 of the 21 pre-match matches (a full game has about
-200 groups). None fits a goal-based reading cleanly, so most are probably about other
-events (cards, corners, penalties):
+200 groups). None fits a goal-based reading cleanly. Most sit in no tab besides "All
+markets"; those may be about other events, such as cards, corners or penalties.
 
 - 104's own goal / free kick pair (820, 822).
 - 108: three outcomes with `P` = 119, 120.15 and 151.
-- Minute lines at even odds: 9934, 9935, 10041, 10043, 10204. Their lines vary widely
-  between matches (10041 runs from 5.5 to 44.5) and don't follow the goal rates.
-- Comeback and lead specials: 10032, 3239, 860, 2474, 883, 2418. Only their likely
-  sides (priced about 1.03–1.2) fit comeback readings, and that proves little. 2474
-  loosely fits "led but didn't win" (5211 home, 5209 away; sd 0.055).
-- 3007, 3009, 3011: a team's goals in one half. 3009 fits "scores 2+ and wins the
-  half", but the data can't tell which half.
-- 829 (two pairs at 2.5) and 864's 2833 / 2835.
-- Two-way specials: 61, 275, 281/283, 800, 852, 2440, 2987/2989, 7875–7881, 8201, 8213,
-  9313–9316, 9404–9408, 9418, 9422–9433, 9894, 9897, 9898, 9929/9930, 9972, 10033,
-  10039–10048, 10060–10108, 10262, 10577, 11607/11608, 11619.
+- 10204: two even-odds lines per match. The first moves only with the home team's
+  expected goals, the second only with the away team's. The closest reading, the
+  average minute of that team's goals (late if none), fits loosely (sd 0.016–0.053).
+- 158 ("Players" tab): 965 / 966 at 2.3–2.45 / 1.49–1.55 in every Premier League and
+  Bundesliga game, whatever the teams. Not a team market.
+- "Goals" tab: 160, 162, 800, 860, 2418. 800's prices follow the league, not the teams
+  (Premier League 3.4, Bundesliga 4.0, La Liga 4.6–5.5), and its outcome codes differ by
+  league (1552 / 1553 or 2789 / 2790).
+- Comeback and lead specials: 10032, 10033 ("Popular" tab), 3239, 2474, 883. Only
+  their likely sides (priced about 1.03–1.2) fit comeback readings, and that proves
+  little. 2474 loosely fits "led but didn't win" (5211 home, 5209 away; sd 0.055).
+- 3007 (three yes/no pairs), 3011 ("Total" tab; `P` = 50.015 and 150.005),
+  829 ("Result + Total" tab; two pairs at 2.5), 10060 / 10061 (a home / away pair)
+  and 864's 2833 / 2835.
+- Other two-way specials, in no tab: 61, 281/283, 2440, 7875–7881, 8201, 8213,
+  9313–9316, 9404–9408, 9418, 9422–9428, 9894, 9897, 9898, 9929/9930, 9972, 10039,
+  10040, 10044–10048, 10062–10105, 10262, 10577, 11607/11608, 11619.
 - About 40 more groups appear in fewer than 10 of the 21 matches.
 - Seen only in earlier samples: 96, 854, 3559, 3561, and the live-only 1032, 7961, 9913,
   10190.
 
-Coverage of the 21 pre-match matches: 94 of 212 groups are named and 9 more are
-probable, which is 79% of all outcomes.
+Coverage of the 21 pre-match matches: 112 of 212 groups are named and 8 more are
+probable, which is 85% of all outcomes. Of the 167 groups seen in at least 10 matches,
+50 are left.
 
 The site's own market names are listed under "UI text dictionaries".
 `tools/football_feed.py game` prints the named markets at their main line. With
 `--timing` it also prints the goal-timing markets, with `P` decoded ("min 16-30",
-"1.5 by min 60").
+"1.5 by min 60"). `--tab N` passes `marketType=N`, so only that tab's groups come back.
 
 ## Not working (HTTP 406)
 

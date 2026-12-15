@@ -8,6 +8,7 @@
     python3 tools/football_feed.py game 779844161 --live
     python3 tools/football_feed.py game 399952743 --json   # raw feed object
     python3 tools/football_feed.py game 399952743 --timing # add the goal-timing markets
+    python3 tools/football_feed.py game 399952743 --tab 12 # one market tab (Result + Total)
 
 League and match ids come from the site's server-rendered pages. Odds come from
 service-api/LineFeed/GetGameZip (pre-match) and service-api/LiveFeed/GetGameZip (live).
@@ -78,12 +79,17 @@ def live_matches():
     return links(page, r"/en/live/football/(\d+)-[a-z0-9-]+/(\d+)-([a-z0-9-]+)")
 
 
-def game(event_id, live=False):
+# The site's market tabs; marketType=N returns only that tab's groups (1 = all).
+TABS = {1: "All markets", 2: "Popular", 3: "Total", 4: "Handicap", 5: "Players", 6: "Goals",
+        7: "Intervals", 8: "Other", 12: "Result + Total", 13: "Asian markets"}
+
+
+def game(event_id, live=False, market_type=1):
     feed = "LiveFeed" if live else "LineFeed"
     data = json.loads(fetch(f"/service-api/{feed}/GetGameZip", {
         "id": event_id, "lng": "en", "partner": PARTNER, "gr": GROUP,
         "isSubGames": "true", "GroupEvents": "true", "countevents": 2000,  # 250 cuts most markets off
-        "grMode": 4, "marketType": 1,
+        "grMode": 4, "marketType": market_type,
     }))
     if not data.get("Success"):
         raise SystemExit(f"feed error: {data.get('Error')!r} (code {data.get('ErrorCode')})")
@@ -124,6 +130,7 @@ P_FORMS = {
     "minute": lambda p: f"min {p:g}",
     "line_by_min": lambda p: "{:g} by min {}".format(_split(p, 1000)[0] / 100, _split(p, 1000)[1]),
     "line_by_clock": lambda p: "by {1}:59".format(*_split(p, 10000)),
+    "line": lambda p: f"{p:g}",
 }
 
 # Goal-timing markets, printed with --timing: (name, {T: side}, P form).
@@ -147,6 +154,12 @@ TIMING = {
     2458: ("Time of the away team's first goal", {2856: "", 2857: "Doesn't score"}, "interval"),
     34: ("Time of the 2nd goal", {483: "", 484: "", 485: "No 2nd goal"}, "interval"),
     10035: ("Time of the last goal", {837: "", 962: "No goal"}, "interval"),
+    9348: ("Sum of the goal minutes", {10010: "Over", 10011: "Under"}, "line"),
+    9934: ("Sum of the home team's goal minutes", {12158: "Over", 12159: "Under"}, "line"),
+    9935: ("Sum of the away team's goal minutes", {12160: "Over", 12161: "Under"}, "line"),
+    10041: ("Minutes the home team leads", {1029: "Over", 1030: "Under"}, "line"),
+    10042: ("Minutes the away team leads", {1031: "Over", 1032: "Under"}, "line"),
+    10043: ("Minutes the scores are level", {1033: "Over", 1034: "Under"}, "line"),
 }
 
 
@@ -232,6 +245,8 @@ def main():
     p.add_argument("--live", action="store_true", help="use LiveFeed (match in play)")
     p.add_argument("--json", action="store_true", help="print the raw Value object")
     p.add_argument("--timing", action="store_true", help="also print the goal-timing markets")
+    p.add_argument("--tab", type=int, default=1, choices=sorted(TABS),
+                   help="only one market tab: " + ", ".join(f"{k} {v}" for k, v in TABS.items()))
     args = ap.parse_args()
 
     if args.cmd == "leagues":
@@ -244,7 +259,7 @@ def main():
         for league_id, match_id, slug, text in live_matches():
             print(f"{match_id}\tleague {league_id}\t{text[:90] or slug}")
     else:
-        v = game(args.event_id, args.live)
+        v = game(args.event_id, args.live, args.tab)
         if args.json:
             print(json.dumps(v, ensure_ascii=False, indent=1))
         else:

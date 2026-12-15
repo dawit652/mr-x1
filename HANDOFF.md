@@ -53,6 +53,18 @@ for Manchester City vs Bradford City, England League Cup, event 384802768.
   10 matches, 68 remain, and they don't fit goal-based readings.
   `tools/football_feed.py game <id> --timing` now prints the goal-timing markets
   with `P` decoded (tested live on Brentford vs Newcastle, 398932466).
+- Session 5 found that the feed's `marketType` parameter picks one of the site's
+  market tabs (ids and names from the match page's server-rendered filter buttons:
+  2 Popular, 3 Total, 4 Handicap, 5 Players, 6 Goals, 7 Intervals, 8 Other,
+  12 Result + Total, 13 Asian markets). It also found that a few `G` codes come in
+  several entries per game, told apart by `GS`, so markets are keyed by (`G`, `GS`).
+  With those hints, 18 more groups were named: a "result & team total" family (12
+  (`G`, `GS`) markets), the second-half result & total (3009), win to nil (852),
+  winning margin either way (275), the sum of each team's goal minutes (9934, 9935),
+  and the minutes each team leads or the scores are level (10041, 10042, 10043).
+  158 turned out to be a "Players" market, not "team scoring first wins". Coverage:
+  112 of 212 groups named and 8 probable, 85% of all outcomes; 50 of the 167 common
+  groups are left. `game <id> --tab N` passes `marketType`.
 
 ## Not done
 
@@ -64,15 +76,18 @@ for Manchester City vs Bradford City, England League Cup, event 384802768.
 
 ## Next steps, in order
 
-1. The groups left in the doc's "Still unmapped" list don't fit any goal-based
-   reading. Most are probably cards, corners or penalties, which the goal model can't
-   price, so odds alone won't name them. The way forward is the site itself: the
-   market-group names are in dictionary `v2_betting` (served from 1xbet.et) but keyed
-   by slug, not `G`. Map them by comparing odds with the match page in the user's
-   browser, or get the betting-app bundle (which has the `G`-to-slug mapping) from a
-   HAR. The analysis scripts are not committed; the method is in the doc.
+1. The 50 common groups left in the doc's "Still unmapped" list don't fit any goal-based
+   reading tried so far (exact counts, margins, results and totals per half, goal
+   timing, lead time). Most sit in no market tab, so they may be cards, corners or
+   penalties, which the goal model can't price. To name them, use the site: the
+   market-group names are in dictionary `v2_betting` but keyed by slug, not `G`, and the
+   `G`-to-slug mapping is in the betting-app JS. Get it from a HAR capture in the user's
+   browser (DevTools, Network, Preserve log, reload a match page, Save all as HAR),
+   or compare odds with the match page in that browser.
 2. Optional: live-update WebSocket and the 406 list methods, both via a HAR from
    the user.
+
+The analysis scripts are not committed; the method is described in the doc.
 
 ## What the next session needs
 
