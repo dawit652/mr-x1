@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""Small client for the 1xbet.et football feed. Findings: docs/1xbet-football-endpoints.md
+
+    python3 tools/football_feed.py leagues             # football leagues: id and name
+    python3 tools/football_feed.py matches 105759      # upcoming matches in one league
+    python3 tools/football_feed.py live                # football matches in play
+    python3 tools/football_feed.py game 399952743      # one match: 1X2, markets, sub-games
+    python3 tools/football_feed.py game 779844161 --live
+    python3 tools/football_feed.py game 399952743 --json   # raw feed object
+
+League and match ids come from the site's server-rendered pages. Odds come from
+service-api/LineFeed/GetGameZip (pre-match) and service-api/LiveFeed/GetGameZip (live).
+Standard library only.
+"""
+import argparse
+import datetime as dt
+import gzip
+import html
+import json
+import re
+import urllib.error
+import urllib.parse
+import urllib.request
+
+SITE = "https://1xbet.et"
+PARTNER = 232  # site config -1000 ("ref"), from /bff-api/config/group/get
+GROUP = 658    # site config -1001 ("gr", also the analytics projectId)
+
+
+def fetch(path, params=None):
+    url = SITE + path + ("?" + urllib.parse.urlencode(params) if params else "")
+    req = urllib.request.Request(url, headers={"Accept-Encoding": "gzip"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            raw = resp.read()
+            if resp.headers.get("Content-Encoding") == "gzip":
+                raw = gzip.decompress(raw)
+    except urllib.error.HTTPError as e:
+        raise SystemExit(f"HTTP {e.code} for {url}: {e.read()[:200]!r}")
+    return raw.decode("utf-8")
+
+
+def links(page, href_pattern):
+    """Unique links matching href_pattern, in page order: (*captured groups, link text).
+    When the same link appears several times, the first non-empty text wins."""
+    found = {}
+    regex = r'<a\b[^>]*href="' + href_pattern + r'"[^>]*>(.*?)</a>'
+    for m in re.finditer(regex, page, re.S):
+        key = m.groups()[:-1]
+        text = " ".join(html.unescape(re.sub(r"<[^>]+>", " ", m.groups()[-1])).split())
+        if not found.get(key):
+            found[key] = text
+    return [(*key, text) for key, text in found.items()]
+
+
+def leagues():
+    """The sport page shows only the top leagues; every match page lists all of
+    them in its footer, so merge the sport page with its first match page."""
+    league_href = r"/en/line/football/(\d+)-[a-z0-9-]+"
+    page = fetch("/en/line/football")
+    found = dict(links(page, league_href))
+    first = re.search(r'href="(/en/line/football/\d+-[a-z0-9-]+/\d+-[a-z0-9-]+)"', page)
+    if first:
+        for league_id, name in links(fetch(first.group(1)), league_href):
+            if not found.get(league_id):
+                found[league_id] = name
+    return list(found.items())
+
+
+def matches(league_id):
+    page = fetch(f"/en/line/football/{league_id}")
+    return links(page, rf"/en/line/football/{league_id}-[a-z0-9-]+/(\d+)-([a-z0-9-]+)")
+
+
+def live_matches():
+    page = fetch("/en/live/football")
+    return links(page, r"/en/live/football/(\d+)-[a-z0-9-]+/(\d+)-([a-z0-9-]+)")
+
+
+def game(event_id, live=False):
+    feed = "LiveFeed" if live else "LineFeed"
+    data = json.loads(fetch(f"/service-api/{feed}/GetGameZip", {
+        "id": event_id, "lng": "en", "partner": PARTNER, "gr": GROUP,
+        "isSubGames": "true", "GroupEvents": "true", "countevents": 250,
+        "grMode": 4, "marketType": 1,
+    }))
+    if not data.get("Success"):
+        raise SystemExit(f"feed error: {data.get('Error')!r} (code {data.get('ErrorCode')})")
+    return data["Value"]
+
+
+def print_game(v):
+    kickoff = dt.datetime.fromtimestamp(v["S"], dt.timezone.utc)
+    print(f"{v['O1']} vs {v['O2']}  |  {v['L']} (league {v['LI']})  |  {kickoff:%Y-%m-%d %H:%M} UTC")
+    # Live games have no CI: their URL id is the feed id I.
+    print(f"feed id I={v['I']}  constant id CI={v.get('CI', '-')}  outcomes EC={v.get('EC')}")
+    sc = v.get("SC") or {}
+    if sc:
+        fs = sc.get("FS", {})  # zero scores are left out of the feed
+        minute = f"  minute {sc['TS'] // 60}" if isinstance(sc.get("TS"), int) else ""
+        print(f"score {fs.get('S1', 0)}-{fs.get('S2', 0)}  |  {sc.get('CPS', '')}{minute}")
+    names = {1: "1", 2: "X", 3: "2"}
+    for group in v.get("GE", []):
+        if group.get("G") == 1:
+            odds = [o for row in group["E"] for o in row]
+            print("1X2: " + "  ".join(f"{names.get(o['T'], o['T'])}={o['C']}" for o in odds))
+    groups = [(g.get("G"), sum(len(row) for row in g.get("E", []))) for g in v.get("GE", [])]
+    print("market groups (G: outcomes):", ", ".join(f"{g}:{n}" for g, n in groups))
+    subs = v.get("SG", [])
+    print(f"sub-games ({len(subs)}):")
+    for s in subs:
+        label = f"{s.get('PN') or 'match'} {s.get('TG') or ''}".strip()
+        print(f"  {label} [CI {s.get('CI')}]")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("leagues")
+    p = sub.add_parser("matches")
+    p.add_argument("league_id", type=int)
+    sub.add_parser("live")
+    p = sub.add_parser("game")
+    p.add_argument("event_id", type=int)
+    p.add_argument("--live", action="store_true", help="use LiveFeed (match in play)")
+    p.add_argument("--json", action="store_true", help="print the raw Value object")
+    args = ap.parse_args()
+
+    if args.cmd == "leagues":
+        for league_id, name in leagues():
+            print(f"{league_id}\t{name}")
+    elif args.cmd == "matches":
+        for match_id, slug, text in matches(args.league_id):
+            print(f"{match_id}\t{text[:90] or slug}")
+    elif args.cmd == "live":
+        for league_id, match_id, slug, text in live_matches():
+            print(f"{match_id}\tleague {league_id}\t{text[:90] or slug}")
+    else:
+        v = game(args.event_id, args.live)
+        if args.json:
+            print(json.dumps(v, ensure_ascii=False, indent=1))
+        else:
+            print_game(v)
+
+
+if __name__ == "__main__":
+    main()
