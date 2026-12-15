@@ -20,6 +20,7 @@ python3 tools/football_feed.py leagues          # 207 lines: id <tab> name
 python3 tools/football_feed.py matches 105759   # England. Championship
 python3 tools/football_feed.py live
 python3 tools/football_feed.py game 399952743
+python3 tools/football_feed.py game 399952743 --timing   # adds goal-timing markets
 python3 tools/football_feed.py game <live id> --live
 ```
 
@@ -225,7 +226,7 @@ checked at that line: the model should give each side about the same chance ther
 | 130 | Time of the first goal | 1781 in minutes a–b (10- or 15-minute bands), 1720 at minute 81 or later, 2948 no goal | Interval, or 81 |
 | 8015 | Time of the first goal, split near its median | 480 by minute M, 481 after M, 482 no goal | Interval. M is set per match, around minute 20 |
 | 2416 | First goal: team and time | 2795 home by minute 30, 2796 home from 31, 2797 away by 30, 2798 away from 31, 2799 no goal | 30 or 31 |
-| 2412 / 2414 | Home / away team's first goal by or after minute M | 2791 / 2793 by minute `P`, 2792 / 2794 from minute `P` | M |
+| 2412 / 2414 | Home / away team's first goal by or after minute M | 2791 / 2793 by minute `P` (15, 30, 45, 60, 75), 2792 / 2794 from minute `P` (16–76). Not scoring is in neither. In 2 of 19 matches 2791 / 2793 came with `P` = 61 and 76 and were priced as the "No" side of 2792 / 2794 at the same `P` | M |
 | 2456 / 2458 | Time of the home / away team's first goal | 2854 / 2856 in minutes a–b (15-minute bands), 2855 / 2857 the team doesn't score | Interval |
 | 10049 / 10050 | Home / away team's first goal in minutes a–b | 2557 / 2559 Yes, 2558 / 2560 No | Interval |
 | 10051 / 10052 | Home / away team scores in minutes a–90 | 2561 / 2563 Yes, 2562 / 2564 No | Interval, a = 52–56 |
@@ -290,7 +291,9 @@ Coverage of the 21 pre-match matches: 94 of 212 groups are named and 9 more are
 probable, which is 79% of all outcomes.
 
 The site's own market names are listed under "UI text dictionaries".
-`tools/football_feed.py game` prints the named markets at their main line.
+`tools/football_feed.py game` prints the named markets at their main line. With
+`--timing` it also prints the goal-timing markets, with `P` decoded ("min 16-30",
+"1.5 by min 60").
 
 ## Not working (HTTP 406)
 

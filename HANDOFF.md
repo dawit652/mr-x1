@@ -50,6 +50,8 @@ for Manchester City vs Bradford City, England League Cup, event 384802768.
   "away scores next". Coverage of the 21 pre-match matches: 94 of 212 groups named
   and 9 probable, which is 79% of all outcomes. Of the 167 groups seen in at least
   10 matches, 68 remain, and they don't fit goal-based readings.
+  `tools/football_feed.py game <id> --timing` now prints the goal-timing markets
+  with `P` decoded (tested live on Brentford vs Newcastle, 398932466).
 
 ## Not done
 
@@ -70,8 +72,6 @@ for Manchester City vs Bradford City, England League Cup, event 384802768.
    HAR. The analysis scripts are not committed; the method is in the doc.
 2. Optional: live-update WebSocket and the 406 list methods, both via a HAR from
    the user.
-3. Optional: teach `tools/football_feed.py` to print the timing markets, decoding
-   `P` with the doc's encoding table.
 
 ## What the next session needs
 
