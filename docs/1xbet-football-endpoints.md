@@ -102,10 +102,28 @@ A sample is in `samples/GetGameZip_384802768.json`.
 | `SG` | `[{I, CI, PN, TG, ...}]` | Sub-games: halves, corners, player duels, ... |
 | `SC` (live) | `{"FS": {"S1": 1, "S2": 1}, "PS": [...], "CP": 2, "CPS": "Half-time", "TS": 2700}` | Score: `FS` full score (a zero side is omitted), `PS` per period, `CP` current period, `CPS` status text, `TS` elapsed seconds |
 
-Each outcome is `{T: type, C: odds, CV: odds as text, G, GS}`.
-`G = 1` is 1X2: `T=1` home, `T=2` draw, `T=3` away.
-Other `G`/`T` codes are not mapped to names yet. Totals and handicaps presumably
-carry the line in another field (often `P`), but I haven't checked.
+Each outcome is `{T: type, C: odds, CV: odds as text, P: line, CE: 1 on the main line, G, GS}`.
+`P` is left out when the line is 0, just as zero scores are left out of `SC.FS`.
+Line markets (totals, handicaps) have one column per side in `E`, aligned by line.
+
+### Market codes
+
+These are inferred from the odds on two pre-match games and one live game. The
+site's name dictionary wasn't reachable (see below).
+
+| `G` | Market | `T` codes | Evidence |
+|---|---|---|---|
+| 1 | 1X2 | 1 home, 2 draw, 3 away | Three single outcomes matching the page's win probabilities |
+| 8 | Double chance | 4 = 1X, 5 = 12, 6 = X2 | Man City–Bradford 1.031 / 1.092 / 5.3, consistent with its 1X2 |
+| 17 | Total goals | 9 Over, 10 Under (`P` = line) | Over 0.5 at 1.001 for Man City–Bradford |
+| 2 | Handicap | 7 home, 8 away (`P` = handicap) | Home −5.5 at 11.6, away +5.5 at 1.001; ±0 matches draw-no-bet |
+| 15 | Home team total | 11 Over, 12 Under | Man City over 1.5 at 1.18 |
+| 62 | Away team total | 13 Over, 14 Under | Bradford over 0.5 at 1.78 |
+| 19 | Probably both teams to score | 180 / 181 (yes/no order unconfirmed) | Two outcomes near evens |
+
+Still unmapped: 11581, 100, 11212, 11412, 20, 104, 8863, 136, 2663, 3559, 3561, 99,
+2854, 8427, 8429, 14, 96, 9, 11, 2422, 2424 and 27.
+`tools/football_feed.py game` prints the named markets at their main line.
 
 ## Not working (HTTP 406)
 
@@ -125,8 +143,11 @@ headers) from a browser capture: DevTools → Network → Keep log → reload �
 
 ## Still to do
 
-- Map market group ids (`G`) and outcome types (`T`) to names. The UI dictionaries
-  are listed in config `-1005` (for example `dictionaries/v3_game/en/...`), probably
-  served from the CDN in config `669`.
+- Name the remaining market codes. The UI dictionaries are listed in config `-1005`
+  (for example `dictionaries/v3_game/en/dictionary_37d5...json`). They are not
+  served from 1xbet.et itself: `/genfiles/dictionaries/...` returns 404 and
+  `/dictionaries/...` redirects. They are probably on the CDN in config `669`,
+  `v3.traincdn.com`, which needs that host allowed in the environment. They may
+  only hold UI text, not market names.
 - Check whether live odds updates are pushed over a WebSocket (browser capture,
   Socket tab).

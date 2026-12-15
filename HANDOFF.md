@@ -17,6 +17,10 @@ for Manchester City vs Bradford City, England League Cup, event 384802768.
 - `tools/football_feed.py`: CLI with `leagues` (207), `matches <leagueId>`, `live`
   and `game <id> [--live] [--json]`. Every command was tested.
 - Sample response: `samples/GetGameZip_384802768.json`.
+- Main market codes mapped from odds patterns: 1X2 (G=1), double chance (8),
+  total goals (17), handicap (2), team totals (15, 62), and probably both teams
+  to score (19). `P` is the line and `CE=1` flags the main line. The tool's `game`
+  command prints them at their main line.
 
 ## Not done
 
@@ -28,11 +32,10 @@ for Manchester City vs Bradford City, England League Cup, event 384802768.
 
 ## Next steps, in order
 
-1. Map market group ids (`GE[].G`) and outcome types (`T`) to names. Try the UI
-   dictionaries listed in config `-1005`, which are probably on the CDN in config
-   `669`, `v3.traincdn.com`. That host is not in the environment's allowlist yet.
-2. Add totals and handicap lines to the tool's output once their field is
-   confirmed (probably `P`).
+1. Name the remaining market codes (list in the doc). Option A: the UI
+   dictionaries on the CDN `v3.traincdn.com` (host not allowed yet). Option B:
+   compare odds against the match page in the user's browser.
+2. Confirm the yes/no order for G=19.
 3. Optional: live-update WebSocket and the 406 list methods, both via a HAR from
    the user.
 
@@ -47,8 +50,8 @@ for Manchester City vs Bradford City, England League Cup, event 384802768.
 ## Usage limits
 
 - The user asked to keep working until the weekly limit reaches 98%, then hand over.
-- At 16:56 UTC: 7-day window 95% used (resets 2026-12-18 18:00 UTC), 5-hour
-  window 8% (resets 2026-12-15 21:40 UTC).
+- Latest reading (16:58 UTC): 7-day window 95% used (resets 2026-12-18 18:00 UTC),
+  5-hour window 10% (resets 2026-12-15 21:40 UTC).
 
 ## Prompt to resume
 

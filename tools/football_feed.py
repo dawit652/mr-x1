@@ -89,6 +89,29 @@ def game(event_id, live=False):
     return data["Value"]
 
 
+# Market codes inferred from odds patterns (see docs); other groups print as raw G codes.
+MARKETS = {
+    1: ("1X2", {1: "1", 2: "X", 3: "2"}),
+    8: ("Double chance", {4: "1X", 5: "12", 6: "X2"}),
+    17: ("Total goals", {9: "Over", 10: "Under"}),
+    2: ("Handicap", {7: "Home", 8: "Away"}),
+    15: ("Home team total", {11: "Over", 12: "Under"}),
+    62: ("Away team total", {13: "Over", 14: "Under"}),
+}
+
+
+def main_line(columns):
+    """Line markets have one column per side, aligned by line. Return the line the
+    feed flags with CE=1, or else the one whose odds are closest together."""
+    pairs = [list(p) for p in zip(*columns)]
+    if not pairs:
+        return []
+    flagged = [p for p in pairs if any(o.get("CE") for o in p)]
+    if flagged:
+        return flagged[0]
+    return min(pairs, key=lambda p: max(o["C"] for o in p) - min(o["C"] for o in p))
+
+
 def print_game(v):
     kickoff = dt.datetime.fromtimestamp(v["S"], dt.timezone.utc)
     print(f"{v['O1']} vs {v['O2']}  |  {v['L']} (league {v['LI']})  |  {kickoff:%Y-%m-%d %H:%M} UTC")
@@ -99,11 +122,22 @@ def print_game(v):
         fs = sc.get("FS", {})  # zero scores are left out of the feed
         minute = f"  minute {sc['TS'] // 60}" if isinstance(sc.get("TS"), int) else ""
         print(f"score {fs.get('S1', 0)}-{fs.get('S2', 0)}  |  {sc.get('CPS', '')}{minute}")
-    names = {1: "1", 2: "X", 3: "2"}
     for group in v.get("GE", []):
-        if group.get("G") == 1:
-            odds = [o for row in group["E"] for o in row]
-            print("1X2: " + "  ".join(f"{names.get(o['T'], o['T'])}={o['C']}" for o in odds))
+        known = MARKETS.get(group.get("G"))
+        if not known:
+            continue
+        name, sides = known
+        columns = group.get("E", [])
+        has_lines = any("P" in o for col in columns for o in col)
+        picked = main_line(columns) if has_lines else [o for col in columns for o in col]
+        parts = []
+        for o in picked:
+            line = ""
+            if has_lines:
+                p = o.get("P", 0)  # the feed leaves out P when the line is 0
+                line = f" {p:+g}" if group["G"] == 2 else f" {p:g}"
+            parts.append(f"{sides.get(o['T'], o['T'])}{line}={o['C']}")
+        print(f"{name}: " + "  ".join(parts))
     groups = [(g.get("G"), sum(len(row) for row in g.get("E", []))) for g in v.get("GE", [])]
     print("market groups (G: outcomes):", ", ".join(f"{g}:{n}" for g, n in groups))
     subs = v.get("SG", [])
