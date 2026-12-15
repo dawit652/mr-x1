@@ -1,7 +1,7 @@
 # Handoff: 1xbet.et football endpoint discovery
 
-Status at 2026-12-15 ~17:00 UTC. Branch: `claude/eloquent-meitner-sf9egu`, continued on
-`claude/peaceful-bohr-6z1fwb` (second account, 2026-12-15 evening).
+Status at 2026-12-15 evening. Branch: `claude/eloquent-meitner-sf9egu`, continued on
+`claude/peaceful-bohr-6z1fwb` (second account, sessions 2–4).
 
 ## Goal
 
@@ -40,6 +40,16 @@ for Manchester City vs Bradford City, England League Cup, event 384802768.
   total, highest-scoring half, half results, team to score, exact goals, and others).
   The weak readings from session 2 are now confirmed: HT/FT order, "over" in
   87/88/89, and the away side of 27.
+- Session 4 named the goal-timing and score markets. The bookmaker's time profile
+  was read from G=887 (share of goals per 15-minute interval; the same in every
+  match to within 0.006). A simulation then gave each goal a minute, and 45 more
+  groups were checked against it: goals, team goals and results by minute, time of
+  the first / 2nd / last goal, team's first goal, sum of goal minutes, race to N,
+  winning margin, goals in a row, and others. The `P` encodings for minutes and
+  scores are tabled in the doc. G=154 is now read as "last goal" (probable), not
+  "away scores next". Coverage of the 21 pre-match matches: 94 of 212 groups named
+  and 9 probable, which is 79% of all outcomes. Of the 167 groups seen in at least
+  10 matches, 68 remain, and they don't fit goal-based readings.
 
 ## Not done
 
@@ -51,18 +61,17 @@ for Manchester City vs Bradford City, England League Cup, event 384802768.
 
 ## Next steps, in order
 
-1. Name the remaining market codes (list in the doc, "Still unmapped"). Most are
-   live-only or time-based (96, 309). The site's market-group
-   names are already found (dictionary `v2_betting`, served from 1xbet.et), but
-   they are keyed by slug, not by `G`. Map them by comparing odds with the match
-   page in the user's browser, or get the betting-app bundle (which has the
-   mapping) from a HAR.
-2. Many of the remaining groups use minute ranges (`P` = start + end/1000) or a
-   score as `P`. Naming them needs a model with goal timing (for example, goals
-   spread evenly over 90 minutes) and a score-based check. 104's own goal / free
-   kick pair is still open.
-3. Optional: live-update WebSocket and the 406 list methods, both via a HAR from
+1. The groups left in the doc's "Still unmapped" list don't fit any goal-based
+   reading. Most are probably cards, corners or penalties, which the goal model can't
+   price, so odds alone won't name them. The way forward is the site itself: the
+   market-group names are in dictionary `v2_betting` (served from 1xbet.et) but keyed
+   by slug, not `G`. Map them by comparing odds with the match page in the user's
+   browser, or get the betting-app bundle (which has the `G`-to-slug mapping) from a
+   HAR. The analysis scripts are not committed; the method is in the doc.
+2. Optional: live-update WebSocket and the 406 list methods, both via a HAR from
    the user.
+3. Optional: teach `tools/football_feed.py` to print the timing markets, decoding
+   `P` with the doc's encoding table.
 
 ## What the next session needs
 
@@ -76,10 +85,11 @@ for Manchester City vs Bradford City, England League Cup, event 384802768.
 ## Usage limits
 
 - The user asked to keep working until the weekly limit reaches 98%, then hand over.
-- Latest reading (17:01 UTC): 7-day window 95% used (resets 2026-12-18 18:00 UTC),
-  5-hour window 13% (resets 2026-12-15 21:40 UTC).
+- Last reading, on the first account (17:01 UTC): 7-day window 95% used (resets
+  2026-12-18 18:00 UTC). Sessions 2–4 ran on the second account and couldn't read
+  its usage.
 
 ## Prompt to resume
 
-> Read HANDOFF.md on branch claude/eloquent-meitner-sf9egu of dawit652/mr-x1 and
+> Read HANDOFF.md on branch claude/peaceful-bohr-6z1fwb of dawit652/mr-x1 and
 > continue from "Next steps".
