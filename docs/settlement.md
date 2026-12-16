@@ -173,6 +173,13 @@ are used when the match has a statistics id and its goals add up to the result:
   team; a card in the first 5 minutes; and the penalty-and-sending-off combinations
   that the sending off alone decides. Without the events these stay unsettled, unless
   the score decides them (nothing happens in a goalless match).
+- **Order within a statistic** (first or last substitution, offside, shot on target;
+  next yellow card or offside, two-way; card from minute to minute): from the halves,
+  like the goal order, and exact for yellow cards when the events give their minutes.
+  A two-way "next" market is void when that card or offside never came.
+- **Penalty markets** ("penalty awarded and scored", "team to take a penalty and win"):
+  the events don't mark penalties, so these settle only when the score rules them out:
+  a team that scored nothing, or didn't win.
 - **Durations** (a team's time in the lead, time level, a team's longest spell without
   a goal: 10041–10043, 10204):
   - With the events, they are worked out from the goal minutes.

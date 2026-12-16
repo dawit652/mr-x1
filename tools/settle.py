@@ -1020,6 +1020,66 @@ def performance(key, more=False):
 ORDER_2484 = ["<<", "<>", "--", "><", ">>", "<-", "-<", "->", ">-"]   # T 2903.. after W1, X, W2
 
 
+def two_way_nth(team):
+    """A two-way "next" market on a statistic (yellow cards, offsides): number P is the
+    team's; void when there are fewer than P."""
+    def f(x, p):
+        n = int(p) or 1
+        if x.h + x.a < n:
+            raise Void(f"no {x.s.label} number {n}")
+        return x.s.agree(lambda q: nth_team(q, n) == team)
+    return f
+
+
+def first_of(team):
+    """The team has the first of a statistic (shots on target, ...)."""
+    def f(x, p):
+        if x.h + x.a == 0:
+            raise Unsettled(f"no {x.s.label} at all: the site's rules decide")
+        return x.s.agree(lambda q: nth_team(q, 1) == team)
+    return f
+
+
+def last_of(team):
+    """The team has the last of a statistic (substitution, offside, shot on target)."""
+    def f(x, p):
+        if x.h + x.a == 0:
+            raise Unsettled(f"no {x.s.label} at all: the site's rules decide")
+        return x.s.agree(lambda q: q[-1][0] == team)
+    return f
+
+
+def red_count(x, team):
+    """The team's sendings off in regular time, from the match events."""
+    ev = x.result.events if x.result else None
+    if ev is None or ev.red_cards is None:
+        raise Unsettled(NO_EVENTS)
+    n = ev.red_cards[team]
+    if n and x.result.periods and len(x.result.periods) > 2:
+        raise Unsettled("the sending off may have come in extra time")
+    return n
+
+
+def first_to_happen(what):
+    """"First to happen: X - Yes": lost when X never happened; else it needs the order of
+    the match's first events."""
+    def f(x, p):
+        figures = x.match if what == "goals" else stat(x, what)
+        if figures.h + figures.a == 0:
+            return False
+        raise Unsettled("needs the order of the match's first events, which the results don't give")
+    return f
+
+
+def win_and_unknown(team):
+    """"Team wins and X" where X is a penalty: lost unless the team won."""
+    def f(x, p):
+        if res(x.h, x.a) != team + 1:
+            return False
+        raise Unsettled(NO_EVENTS)
+    return f
+
+
 RULES = {
     # ---- result, totals, handicaps
     1: {1: lambda x, p: x.h > x.a, 2: lambda x, p: x.h == x.a, 3: lambda x, p: x.h < x.a},
@@ -1487,6 +1547,53 @@ RULES = {
 }
 
 # "No" sides: each is the opposite of the "Yes" outcome named here.
+# More single markets (added to groups that have rules already, or new ones).
+RULES[864].update({1832: lambda x, p: x.h - x.a >= p, 1838: lambda x, p: x.a - x.h >= p})
+RULES[2440][2830] = lambda x, p: btts(x)
+RULES[10035].update({7382: lambda x, p: last_in(x, None, int(p), int(p))})
+RULES.update({
+    2738: {3570: lambda x, p: x.h + x.a > 0},                       # post or crossbar
+    918: {1895: lambda x, p: first_in(x, None, *span(p)), 1897: lambda x, p: last_in(x, None, *span(p)),
+          2204: lambda x, p: in_window(x, None, *span(p)),
+          6014: lambda x, p: first_in(x, None, *span(p)), 6016: lambda x, p: last_in(x, None, *span(p)),
+          6015: lambda x, p: TOTAL(x) == 0, 6017: lambda x, p: TOTAL(x) == 0},
+    7: {3537: lambda x, p: (x.h, x.a) in two_scores(p)},              # 3:2 or 2:3
+    9556: {10322: lambda x, p: x.a > x.h and x.h >= p and trailed_by(x, 1, p)},
+    7809: {6758: two_way_nth(0), 6759: two_way_nth(1)},               # next yellow card (2-way)
+    10744: {14589: two_way_nth(0), 14590: two_way_nth(1)},            # next offside (2-way)
+    769: {1508: first_of(0), 1509: first_of(1)},                      # first shot on target
+    9198: {9594: lambda x, p: anyone_scores(int(p))(x, p)},           # one player scores P or more
+    10104: {10314: lambda x, p: line(red_count(x, 0), p)},
+    10105: {10316: lambda x, p: line(red_count(x, 1), p)},
+    # penalties: decided only when nobody scored (a missed penalty is possible)
+    10065: {2862: zero_goals(TOTAL, True), 2863: no_events},
+    10066: {4151: zero_goals(lambda x: x.h, True), 4152: no_events},
+    10067: {4153: zero_goals(lambda x: x.a, True), 4154: no_events},
+    11609: {16776: zero_goals(TOTAL, True), 16777: no_events},
+    10087: {10270: win_and_unknown(0)},
+    10088: {10278: win_and_unknown(1)},
+    9403: {7422: lambda x, p: x.h + x.a > 0, 8218: lambda x, p: x.h + x.a >= p},   # medical team
+    787: {4027: first_to_happen("goals"), 4029: first_to_happen("offsides"), 4031: first_to_happen("corners"),
+          4033: first_to_happen("throw-ins"), 4035: first_to_happen("goal kicks"), 4037: first_to_happen("fouls")},
+    # first and last of a statistic, in its sub-game
+    184: {1001: lambda x, p: x.h + x.a > 0 and first_of(0)(x, p), 1003: lambda x, p: x.h + x.a == 0,
+          1002: lambda x, p: x.h + x.a > 0 and first_of(1)(x, p)},
+    3475: {4822: last_of(0), 4823: last_of(1)},
+    3619: {5128: last_of(0), 5129: last_of(1), 10054: lambda x, p: last_in(x, None, *span(p))},
+    3621: {5130: last_of(0), 5131: last_of(1)},
+    375: {1331: lambda x, p: line(red_count(x, 0) + red_count(x, 1), p)},
+    # two-legged ties: regular time, and who went through
+    10551: {14105: through(0, lambda x, p: x.h > x.a), 14107: through(1, lambda x, p: x.a > x.h)},
+    10552: {14109: through(0, lambda x, p: x.h > x.a, qualify=False),
+            14111: through(1, lambda x, p: x.a > x.h, qualify=False)},
+    10553: {14113: through(0, lambda x, p: not x.h > x.a, qualify=False),
+            14115: through(1, lambda x, p: not x.a > x.h, qualify=False)},
+    10554: {14117: through(0, lambda x, p: x.h >= x.a), 14119: through(1, lambda x, p: x.a >= x.h)},
+    10555: {14121: through(0, lambda x, p: x.h >= x.a, qualify=False),
+            14123: through(1, lambda x, p: x.a >= x.h, qualify=False)},
+    10556: {14125: through(0, lambda x, p: not x.h > x.a), 14127: through(1, lambda x, p: not x.a > x.h)},
+})
+
 NO_SIDES = {
     2663: {206: 196, 207: 197, 208: 198, 209: 199}, 2665: {211: 191, 212: 192, 213: 193, 214: 194},
     2667: {202: 201, 204: 203}, 2444: {3524: 3523, 3526: 3525}, 858: {1821: 1820, 1823: 1822},
@@ -1534,6 +1641,14 @@ NO_SIDES = {
     61: {577: 576}, 158: {966: 965}, 9224: {9687: 9686}, 800: {1553: 1552, 2790: 2789}, 10103: {521: 520},
     10062: {1083: 1082}, 10063: {1085: 1084}, 156: {964: 963}, 3505: {4881: 4880},
     10098: {10391: 10390}, 10099: {10393: 10392}, 10100: {10395: 10394}, 10101: {10397: 10396},
+    864: {1833: 1832, 1839: 1838}, 2738: {3571: 3570}, 918: {1896: 1895, 1898: 1897, 2205: 2204},
+    7: {3538: 3537}, 9556: {10323: 10322}, 9198: {9595: 9594}, 10035: {838: 837, 7383: 7382},
+    10104: {10315: 10314}, 10105: {10317: 10316}, 10087: {10271: 10270}, 10088: {10279: 10278},
+    9403: {7423: 7422, 8219: 8218},
+    787: {4028: 4027, 4030: 4029, 4032: 4031, 4034: 4033, 4036: 4035, 4038: 4037}, 375: {1332: 1331},
+    10551: {14106: 14105, 14108: 14107}, 10552: {14110: 14109, 14112: 14111},
+    10553: {14114: 14113, 14116: 14115}, 10554: {14118: 14117, 14120: 14119},
+    10555: {14122: 14121, 14124: 14123}, 10556: {14126: 14125, 14128: 14127},
 }
 for _g, _pairs in NO_SIDES.items():
     for _no, _yes in _pairs.items():
@@ -1543,8 +1658,10 @@ for _g, _pairs in NO_SIDES.items():
 NOT_SETTLEABLE = {
     **dict.fromkeys((50, 883, 9422, 10084, 10262, 11607, 11608, 9423, 9929, 9930, 9972, 9242, 317, 881, 9405),
                     NO_EVENTS),
-    **dict.fromkeys((367, 369, 2724, 2726, 1091, 9240, 3081, 361, 377, 8227),
+    **dict.fromkeys((367, 369, 2724, 2726, 1091, 9240, 3081, 361, 377, 8227, 349, 353, 355, 357, 359, 8753),
                     "a multi-match special: needs every match's figures"),
+    **dict.fromkeys((8113, 2983), "needs the competition's winner, which one match doesn't give"),
+    10843: NO_EVENTS, 373: NO_EVENTS,
     **dict.fromkeys((2398, 2402, 2404, 2406), "needs card minutes, which the results don't give"),
     **dict.fromkeys((8991, 8993, 8995, 8997, 8999, 9009, 906),
                     "a combination with cards, players or events the results don't give"),

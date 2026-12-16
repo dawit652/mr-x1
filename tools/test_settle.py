@@ -276,6 +276,48 @@ class Others(unittest.TestCase):
         self.assertEqual(settle(pens, 2410, 2784, 1000.0406, tg=acc), S.WIN)  # under 10 corners, 4-6 cards
         self.assertEqual(settle({"score": "1:1 (1:0,0:1)"}, 2410, 2784, 1000.0406, tg=acc), S.OPEN)  # no line
 
+    def test_single_markets(self):
+        city = {"score": "5:0 (2:0,3:0)", "subGame": CITY["subGame"] + [
+            {"title": "Shots On Target", "score": "6:0 (3:0,3:0)"}, {"title": "Offsides", "score": "2:0 (0:0,2:0)"},
+            {"title": "Posts and Crossbars", "score": "0:0 (0:0,0:0)"}, {"title": "Medical Team", "score": "1:0 (1:0,0:0)"}]}
+        self.assertEqual(settle(city, 864, 1832, 3), S.WIN)            # home wins by 3 or more
+        self.assertEqual(settle(city, 864, 1833, 3), S.LOSE)
+        self.assertEqual(settle(city, 864, 1838, 3), S.LOSE)
+        self.assertEqual(settle(city, 2440, 2830), S.LOSE)             # both teams to score
+        self.assertEqual(settle(city, 7, 3537, 302.0203), S.LOSE)      # 3:2 or 2:3
+        self.assertEqual(settle(city, 7, 3538, 302.0203), S.WIN)
+        self.assertEqual(settle({"score": "3:2 (1:1,2:1)"}, 7, 3537, 302.0203), S.WIN)
+        self.assertEqual(settle({"score": "2:3 (2:0,0:3)"}, 9556, 10322, 2), S.WIN)  # away 2 down, won
+        self.assertEqual(settle(city, 2738, 3570, tg="Posts and Crossbars"), S.LOSE)
+        self.assertEqual(settle(city, 2738, 3571, tg="Posts and Crossbars"), S.WIN)
+        self.assertEqual(settle(city, 769, 1508, tg="Shots On Target"), S.WIN)        # only home had any
+        self.assertEqual(settle(city, 10744, 14589, 1, tg="Offsides"), S.WIN)         # first offside home
+        self.assertEqual(settle(city, 10744, 14590, 1, tg="Offsides"), S.LOSE)
+        self.assertEqual(settle(city, 10744, 14589, 3, tg="Offsides"), S.VOID)        # no third offside
+        self.assertEqual(settle(city, 7809, 6758, 1, tg="Yellow Cards"), S.VOID)      # no yellow card
+        self.assertEqual(settle(city, 9403, 7422, tg="Medical Team"), S.WIN)          # entered once
+        self.assertEqual(settle(city, 9403, 8218, 2, tg="Medical Team"), S.LOSE)
+        self.assertEqual(settle(city, 10066, 4151), S.OPEN)            # home scored: a penalty?
+        self.assertEqual(settle(city, 10067, 4153), S.LOSE)            # away scored nothing
+        self.assertEqual(settle(city, 10088, 10278), S.LOSE)           # away didn't win
+        self.assertEqual(settle(city, 10088, 10279), S.WIN)
+        self.assertEqual(settle(city, 787, 4029, tg="First To Happen"), S.OPEN)  # offsides came
+        self.assertEqual(settle(city, 787, 4027, tg="First To Happen"), S.OPEN)
+        self.assertEqual(settle({**city, "score": "0:0 (0:0,0:0)"}, 787, 4027, tg="First To Happen"), S.LOSE)
+        self.assertEqual(settle(city, 10104, 10314, 0.5), S.OPEN)      # sendings off need the events
+        self.assertEqual(settle(city, 3621, 5130, tg="Shots On Target"), S.WIN)       # last shot: home's
+        self.assertEqual(settle(city, 3619, 5129, tg="Offsides"), S.LOSE)             # last offside: home's
+        subs = {"score": "5:0 (2:0,3:0)", "subGame": [{"title": "Substitutions", "score": "4:5 (0:1,4:4)"}]}
+        self.assertEqual(settle(subs, 184, 1002, tg="Substitutions"), S.WIN)          # first sub: away's
+        self.assertEqual(settle(subs, 184, 1003, tg="Substitutions"), S.LOSE)
+        self.assertEqual(settle(subs, 3475, 4822, tg="Substitutions"), S.OPEN)        # last: either
+        # 1:1 after 90 minutes, home won extra time 1:0 and went through
+        second = {"score": "2:1 (1:0,0:1,1:0)"}
+        self.assertEqual(settle(second, 10551, 14105), S.LOSE)
+        self.assertEqual(settle(second, 10556, 14125), S.WIN)          # didn't win in 90', went through
+        self.assertEqual(settle(second, 10553, 14115), S.WIN)          # away didn't win in 90' and went out
+        self.assertEqual(settle(second, 10553, 14116), S.LOSE)
+
     def test_goal_intervals_and_first_goal(self):
         two_two = {"score": "2:2 (2:0,0:2)"}                 # home, home, away, away
         self.assertEqual(settle(CITY, 9936, 12162, 1.003), S.WIN)      # goals 1-3: all City's
@@ -412,6 +454,20 @@ class MatchEvents(unittest.TestCase):
         self.assertEqual(with_events(10204, 13113, 73.5, tg=""), S.WIN)
         self.assertEqual(with_events(10204, 13113, 45.5, tg=""), S.LOSE)
         self.assertEqual(settle(WITH_EVENTS, 10041, 1029, 18.5), S.OPEN)  # no events: no minutes
+
+    def test_card_and_goal_markets_from_events(self):
+        yc = "Yellow Cards"
+        self.assertEqual(with_events(918, 1895, 1.033, tg=yc), S.WIN)     # first card 14', in 1-33
+        self.assertEqual(with_events(918, 1897, 83.09, tg=yc), S.LOSE)    # last card 61', not in 83-90
+        self.assertEqual(with_events(918, 1898, 83.09, tg=yc), S.WIN)
+        self.assertEqual(with_events(918, 2204, 60.07, tg=yc), S.WIN)     # a card in 60-70
+        self.assertEqual(settle(WITH_EVENTS, 918, 1895, 1.033, tg=yc), S.OPEN)  # no card minutes
+        self.assertEqual(with_events(7809, 6758, 1, tg=yc), S.WIN)        # first card: home
+        self.assertEqual(with_events(7809, 6758, 2, tg=yc), S.LOSE)       # second: away
+        self.assertEqual(with_events(9198, 9594, 2, tg=""), S.LOSE)       # nobody scored twice
+        self.assertEqual(with_events(10035, 7382, 88, tg=""), S.WIN)      # last goal in minute 88
+        self.assertEqual(with_events(10104, 10314, 0.5, tg=""), S.LOSE)   # no sending off
+        self.assertEqual(with_events(10104, 10315, 0.5, tg=""), S.WIN)
 
     def test_first_five_minutes(self):
         self.assertEqual(with_events(2382, 2745, tg="First To Happen"), S.LOSE)   # first card at 14'
