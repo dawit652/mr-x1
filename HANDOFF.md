@@ -115,12 +115,13 @@ Session 7 widened it, at the user's request:
     group seen in the snapshots. With the events, goal minutes and order are exact
     and the goal, assist and card markets of players settle; a player who didn't play
     is void.
-    - **Cup scores**: a four-period score is the halves, extra time and the shoot-out
-      (1:0 or 0:1 for its winner). "2:1 (0:1,1:0,0:0,1:0)" is 1:1, a goalless extra
-      time and a home win on penalties. Two Copa del Rey results show it: their
-      "Extra-Time" sub-game is 0:0 and "Penalty Shootout" 4:2 / 0:2. Earlier sessions
-      read periods 3–4 as two extra-time halves; that is fixed. "To qualify" and
-      "Team Wins" use the shoot-out's winner.
+    - **Cup scores**: after 90 minutes the score lists extra time as one period, then
+      the shoot-out as 1:0 or 0:1 for its winner. "1:0 (0:0,0:0,1:0)" was won in extra
+      time; "2:1 (0:1,1:0,0:0,1:0)" is 1:1, a goalless extra time and a home win on
+      penalties. A League Cup match (no extra time there) still writes a 0:0 period.
+      Copa del Rey and League Cup results show it, with their "Extra-Time" and "Penalty
+      Shootout" sub-games. Earlier sessions read periods 3–4 as two extra-time halves;
+      that is fixed. "To qualify" and "Team Wins" use the shoot-out's winner.
     - Durations (time in the lead, level, longest spell without a goal) settle from
       the events' goal minutes, allowing for whole minutes and up to 15 minutes of
       added time a half. A card in the first 5 minutes settles from the card minutes.

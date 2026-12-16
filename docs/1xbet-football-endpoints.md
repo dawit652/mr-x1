@@ -115,11 +115,15 @@ curl -s --compressed 'https://1xbet.et/service-api/result/web/api/v3/games?champ
   A cancelled match reads "0:0 (0:0)" with status "Match canceled".
 - After extra time the periods are the halves, extra time (one period), and the penalty
   shoot-out as 1:0 or 0:1 for its winner. The final score counts the shoot-out too.
-  Antequera–Villarreal "2:1 (0:1,1:0,0:0,1:0)" was 1:1, then 0:0 in extra time, and
-  Antequera won on penalties. Its sub-games say the same: "Extra-Time" 0:0 (0:0,0:0) and
-  "Penalty Shootout" 4:2 (4:2). Cartagena–Sevilla "1:2 (0:1,1:0,0:0,0:1)" had
-  "Penalty Shootout" 0:2. Extra-time statistics have their own titles, e.g.
-  "Corners. Extra-Time".
+  - Zamora–Valladolid "1:0 (0:0,0:0,1:0)": won in extra time, no fourth period.
+  - Rayo Majadahonda–Mallorca "2:1 (0:0,0:0,1:1,1:0)": 1:1 in extra time, home won the
+    shoot-out. Sub-games "Extra-Time" 1:1 (0:1,1:0) and "Penalty Shootout" 4:3 (4:3).
+  - Antequera–Villarreal "2:1 (0:1,1:0,0:0,1:0)": 1:1, 0:0 in extra time ("Extra-Time"
+    0:0 (0:0,0:0)), Antequera won on penalties ("Penalty Shootout" 4:2 (4:2)).
+  - Liverpool–Chelsea, League Cup "2:1 (1:1,0:0,0:0,1:0)": that cup has no extra time,
+    yet its period reads 0:0; there is no "Extra-Time" sub-game, and "Penalty
+    Shootout" reads 6:5.
+  - Extra-time statistics have their own titles, e.g. "Corners. Extra-Time".
 - `subGame` statistics come as scores with halves: Corners, Yellow Cards, Shots On
   Target, Offsides, Fouls, Posts and Crossbars, Substitutions, Goal kicks, Throw-ins,
   Shots Towards The Goal, VAR Checks, Saves, Medical Team. Ball Possession is one
@@ -609,8 +613,6 @@ own geo is 153, and the site sends its own country, not the visitor's.
 - Per-player shots, fouls and tackles: the site's scripts call no such endpoint for
   football. The statistics feed's player endpoints are cricket's (`CricketPlayerDetailed`,
   `CricketTopPlayers`) and league tables (`TopChamp/TopPlayers`, `TopChamp/LineUps`).
-- See how a match decided in extra time without penalties, or one that went straight to
-  penalties, writes its score: only shoot-outs after a goalless extra time were seen.
 
 ## UI text dictionaries (verified)
 

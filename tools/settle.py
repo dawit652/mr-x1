@@ -1370,7 +1370,7 @@ RULES = {
     10540: {14063: through(0, lambda x, p: scores_goal(x, 0, 1)), 14065: through(1, lambda x, p: scores_goal(x, 1, 1)),
             14067: through(0, lambda x, p: scores_goal(x, 0, 1), qualify=False),
             14069: through(1, lambda x, p: scores_goal(x, 1, 1), qualify=False)},
-    8587: {4722: lambda x, p: known(None if not x.result.periods else x.extra_time() is not None,
+    8587: {4722: lambda x, p: known(None if not x.result.periods else x.result.extra_time_played(),
                                     "needs the score of each half")},
     # "Team Wins" (single-match cups): its odds are the regular-time win plus a share of
     # the draw, so it counts extra time and penalties
@@ -1856,29 +1856,44 @@ class Result:
 
     def overtime(self):
         """(extra-time goals, shoot-out winner 0 or 1), each None when there was none. The
-        score lists the halves, then extra time as one period, then the shoot-out as 1:0 or
-        0:1 for its winner, which the total counts too: "2:1 (0:1,1:0,0:0,1:0)" is 1:1
-        after 90 minutes, no goal in extra time and the home side won on penalties (that
-        result's Extra-Time sub-game reads 0:0, its Penalty Shootout 4:2). A score that
-        doesn't fit, or that the result's own extra-time and shoot-out figures contradict,
-        isn't read."""
+        score lists the halves, then extra time as one period, then the shoot-out as 1:0
+        or 0:1 for its winner, which the total counts too:
+          "1:0 (0:0,0:0,1:0)"     Zamora - Valladolid: 0:0, then 1:0 in extra time
+          "2:1 (0:0,0:0,1:1,1:0)" Rayo Majadahonda - Mallorca: 1:1 in extra time, home
+                                  won the shoot-out (its sub-games: Extra-Time 1:1,
+                                  Penalty Shootout 4:3)
+          "2:1 (1:1,0:0,0:0,1:0)" Liverpool - Chelsea, League Cup: no extra time there,
+                                  its period reads 0:0; Liverpool won on penalties 6:5
+        A score that doesn't fit, or that the result's own Extra-Time or Penalty Shootout
+        figures contradict, isn't read."""
         p = self.periods
         if not p or len(p) == 2:
             return None, None
         bad = Unsettled(f"can't read extra time and penalties from the result {self.text!r}")
-        if len(p) != 4 or tuple(map(sum, zip(*p))) != tuple(self.total):
-            raise bad      # three periods could be extra time or a shoot-out without one
+        if len(p) not in (3, 4) or tuple(map(sum, zip(*p))) != tuple(self.total):
+            raise bad
         et, pens = p[2], None
-        if p[3] != (0, 0):
-            if p[3] not in ((1, 0), (0, 1)) or et[0] != et[1]:
-                raise bad
+        if len(p) == 4 and p[3] in ((1, 0), (0, 1)) and et[0] == et[1]:
             pens = 0 if p[3] == (1, 0) else 1
+        elif et[0] == et[1] or (len(p) == 4 and p[3] != (0, 0)):
+            raise bad      # a level extra time needs a shoot-out; a decided one has none
         extra, shoot = self.stats.get("extra-time"), self.stats.get("penalty shootout")
         if extra is not None and (extra.h, extra.a) != et:
             raise bad
         if shoot is not None and (pens is None or shoot.h == shoot.a or (shoot.h > shoot.a) != (pens == 0)):
             raise bad
         return et, pens
+
+    def extra_time_played(self):
+        """Whether extra time was played. A cup that goes straight to penalties writes a
+        0:0 extra-time period too, so a 0:0 one counts only when the result also has an
+        Extra-Time sub-game (Antequera - Villarreal: 0:0 (0:0,0:0), then penalties)."""
+        et = self.overtime()[0]
+        if et is None:
+            return False
+        if et != (0, 0) or "extra-time" in self.stats:
+            return True
+        raise Unsettled("a 0:0 extra-time period: extra time, or a cup that goes straight to penalties")
 
     def problem(self):
         """Why nothing can be settled yet, or ""."""

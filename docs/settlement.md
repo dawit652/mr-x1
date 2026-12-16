@@ -88,16 +88,22 @@ Rules:
 - Quarter lines (2.25, 2.75) split the stake in two (2 and 2.5, 2.5 and 3).
 - A match with status "Match canceled" makes every option void.
 - Cup ties:
-  - A score with four periods is the two halves, then extra time as one period, then
-    the penalty shoot-out as 1:0 or 0:1 for its winner. The total counts the shoot-out
-    too: "2:1 (0:1,1:0,0:0,1:0)" is 1:1 after 90 minutes, no goal in extra time, and the
-    home side won on penalties.
-  - This comes from Antequera–Villarreal and Cartagena–Sevilla (Copa del Rey). Their
-    results also list an "Extra-Time" sub-game, 0:0 (0:0,0:0), and a "Penalty Shootout"
-    sub-game, 4:2 and 0:2. When a result has those sub-games, they must agree with the
-    score, or nothing about extra time is read from it.
-  - A three-period score could be extra time or a shoot-out without one, so it isn't
-    read. Neither is any other layout.
+  - After 90 minutes the score lists extra time as one period, then the penalty
+    shoot-out as 1:0 or 0:1 for its winner. The total counts the shoot-out too. Seen in
+    the Copa del Rey and League Cup results:
+
+    | Score | Match | Means |
+    |---|---|---|
+    | 1:0 (0:0,0:0,1:0) | Zamora–Valladolid | 0:0, then 1:0 in extra time |
+    | 2:1 (0:0,0:0,1:1,1:0) | Rayo Majadahonda–Mallorca | 0:0, 1:1 in extra time, home won the shoot-out (4:3) |
+    | 2:1 (0:1,1:0,0:0,1:0) | Antequera–Villarreal | 1:1, no goal in extra time, home won the shoot-out (4:2) |
+    | 2:1 (1:1,0:0,0:0,1:0) | Liverpool–Chelsea, League Cup | 1:1, no extra time (that cup goes straight to penalties), Liverpool won the shoot-out (6:5) |
+
+  - The results' "Extra-Time" sub-game (e.g. 1:1 (0:1,1:0)) and "Penalty Shootout"
+    sub-game (4:3) say the same. When a result has them, they must agree with the
+    score, or nothing about extra time is read from it. Neither is any other layout: a
+    level extra time with no shoot-out, a shoot-out after a decided extra time, five
+    periods.
   - Extra time is played only at a level tie. So its winner goes through, first leg or
     not, and at a level extra time the shoot-out's winner does. This decides "to
     qualify" (`G` 100) and the "to qualify and ..." combinations (10534–10540).
@@ -106,7 +112,9 @@ Rules:
     - for a single match level after 90 minutes, the extra-time winner, or the
       shoot-out's winner;
     - extra time after a decided 90 minutes is a second leg's, so it stays unsettled.
-  - "Extra Time" (8587) is yes when the score has four periods.
+  - "Extra Time" (8587) is yes when extra time had goals or the result has an
+    "Extra-Time" sub-game. A 0:0 extra-time period alone stays unsettled: a cup that
+    goes straight to penalties writes one too.
   - "Player stats (including extra time)" counts the goals of regular time and extra
     time, not the shoot-out.
   - Two-legged ties decided without extra time stay unsettled.
@@ -247,8 +255,9 @@ match events (45,503) and goal order inside a half (14,074).
   - Manchester City 5:0 Bradford with corners and cards (about 100 outcomes), and its
     real accumulator and performance-points lines;
   - extra time, a cancelled match, goal order, goal minutes, goal intervals;
-  - cup ties: Antequera–Villarreal's shoot-out with its Extra-Time and Penalty Shootout
-    sub-games, figures that contradict each other, extra time won, unreadable layouts;
+  - cup ties from real results: Antequera–Villarreal, Rayo Majadahonda–Mallorca and
+    Liverpool–Chelsea (shoot-outs), Zamora–Valladolid (extra time won), figures that
+    contradict each other, unreadable layouts;
   - comebacks, HT-FT specials, result and both teams to score, yellow cards;
   - players with and without events: bench (void), substitutes, own goals, pairs;
   - durations and the first 5 minutes from goal and card minutes.

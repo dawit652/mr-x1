@@ -179,7 +179,7 @@ class Others(unittest.TestCase):
         self.assertEqual(settle({"score": "0:0 (0:0,0:0)"}, 11142, 15619, tg=ps), S.LOSE)  # no team given
 
     def test_player_markets_with_extra_time(self):
-        item = {"score": "1:0 (0:0,0:0,1:0,0:0)"}           # 0:0 after 90, home scored in extra time
+        item = {"score": "1:0 (0:0,0:0,1:0)"}               # Zamora - Valladolid: 1:0 in extra time
         self.assertEqual(settle(item, 11568, 16650, 0.5, tg="Players' stats", team=1), S.LOSE)
         self.assertEqual(settle(item, 11568, 16650, 0.5, tg="Player stats (including extra time)", team=1),
                          S.OPEN)
@@ -206,10 +206,24 @@ class Others(unittest.TestCase):
         self.assertEqual(settle(et, 101, 402), S.LOSE)
         self.assertEqual(settle({**et, "subGame": [{"title": "Penalty Shootout", "score": "2:4 (2:4)"}]},
                                 100, 794), S.OPEN)           # the figures contradict each other
-        self.assertEqual(settle({"score": "3:1 (1:1,0:0,2:0,0:0)"}, 100, 794), S.WIN)  # won in extra time
-        self.assertEqual(settle({"score": "3:2 (1:1,0:0,1:1,1:0)"}, 100, 794), S.WIN)  # 1:1 in extra time, pens
+        # Zamora - Valladolid, Copa del Rey: won in extra time, no shoot-out period
+        zamora = {"score": "1:0 (0:0,0:0,1:0)", "subGame": [{"title": "Extra-Time", "score": "1:0 (1:0,0:0)"}]}
+        self.assertEqual(settle(zamora, 100, 794), S.WIN)
+        self.assertEqual(settle(zamora, 101, 401), S.WIN)
+        self.assertEqual(settle(zamora, 8587, 4722), S.WIN)
+        self.assertEqual(settle(zamora, 1, 2), S.WIN)        # a draw after 90 minutes
+        # Rayo Majadahonda - Mallorca: 1:1 in extra time, home won the shoot-out 4:3
+        rayo = {"score": "2:1 (0:0,0:0,1:1,1:0)", "subGame": [{"title": "Extra-Time", "score": "1:1 (0:1,1:0)"},
+                                                               {"title": "Penalty Shootout", "score": "4:3 (4:3)"}]}
+        self.assertEqual(settle(rayo, 100, 794), S.WIN)
+        self.assertEqual(settle(rayo, 101, 402), S.LOSE)
+        # Liverpool - Chelsea, League Cup: straight to penalties, the extra-time period reads 0:0
+        lc = {"score": "2:1 (1:1,0:0,0:0,1:0)", "subGame": [{"title": "Penalty Shootout", "score": "6:5 (6:5)"}]}
+        self.assertEqual(settle(lc, 100, 794), S.WIN)
+        self.assertEqual(settle(lc, 101, 401), S.WIN)
+        self.assertEqual(settle(lc, 8587, 4722), S.OPEN)     # extra time, or none at all?
         self.assertEqual(settle({"score": "3:1 (1:1,0:0,1:0,1:0)"}, 100, 794), S.OPEN)  # pens after a won ET?
-        self.assertEqual(settle({"score": "2:1 (1:1,0:0,1:0)"}, 100, 794), S.OPEN)  # extra time or penalties?
+        self.assertEqual(settle({"score": "2:2 (1:1,0:0,1:1)"}, 100, 794), S.OPEN)     # level ET, no shoot-out
         self.assertEqual(settle(et, 10537, 14047), S.WIN)    # home through and a draw in regular time
         self.assertEqual(settle(et, 10537, 14049), S.LOSE)
         self.assertEqual(settle(et, 10539, 14059), S.WIN)    # home was losing and went through
