@@ -561,3 +561,59 @@ class MatchEvents(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Specials(unittest.TestCase):
+    """football_feed finds a multi-match special's matches (no network: results are given)."""
+
+    def setUp(self):
+        import football_feed as ff
+        self.ff = ff
+        day = 1793232000                                       # 2026-10-28 00:00 UTC
+        self.items = [{"id": i, "champId": 119237, "opp1": h, "opp2": a, "opp1Ids": [i * 10], "opp2Ids": [i * 10 + 1],
+                       "dateStart": day + t, "score": sc, "status": ""}
+                      for i, (h, a, t, sc) in enumerate([
+                          ("Manchester City", "Brighton", 70200, "3:2 (1:1,1:1,0:0,1:0)"),
+                          ("Fulham", "Crystal Palace", 70200, "0:1 (0:1,0:0)"),
+                          ("Sunderland", "Brentford", 71100, "3:2 (3:1,0:1)"),
+                          ("Bournemouth", "Aston Villa", 71100, "3:0 (1:0,2:0)"),
+                          ("Liverpool", "Chelsea", 72000, "2:1 (1:1,0:0,0:0,1:0)")], 1)]
+        self.special = {"id": 99, "champId": 119237, "opp1": "Home", "opp2": "Away", "opp1Ids": [142205],
+                        "opp2Ids": [142207], "dateStart": day + 70200, "score": "9:6(6:4,3:2)", "dopInfo": "5 Matches"}
+        everything = self.items + [self.special]
+        self.saved = ff.results, ff.leagues
+        ff.results = lambda li, lo, hi: [it for it in everything if it["champId"] == li and lo <= it["dateStart"] < hi]
+        ff.leagues = lambda: [{"L": "England. League Cup", "LI": 119237}]
+        self.game = {"LI": 119237, "L": "England. League Cup", "S": day + 70200, "O1": "Home", "O2": "Away",
+                     "O1I": 142205, "O2I": 142207}
+
+    def tearDown(self):
+        self.ff.results, self.ff.leagues = self.saved
+
+    def check(self, game):
+        item, why = self.ff.find_result(game, {})
+        self.assertEqual(item["id"], 99, why)
+        members, why = self.ff.special_members(game, item, {})
+        self.assertEqual(sorted(m["id"] for m in members or []), [1, 2, 3, 4, 5], why)
+        result = S.Result(dict(item, members=members))
+        self.assertEqual(sorted(result.member_scores()), [(0, 1), (1, 1), (2, 2), (3, 0), (3, 2)])
+
+    def test_count_wordings(self):
+        for text in ("5 Matches", "4 Matches, GMT 20:00", "15th Tour, 10 matches"):
+            self.assertTrue(self.ff.SPECIAL.search(text), text)
+        self.assertTrue(self.ff.combined(self.special))
+        self.assertFalse(self.ff.combined(self.items[0]))
+
+    def test_first_matches_from_the_kickoff(self):
+        self.check(self.game)
+
+    def test_listed_matches(self):
+        std = [{"O1": it["opp1"], "O2": it["opp2"], "O1I": it["opp1Ids"][0], "O2I": it["opp2Ids"][0],
+                "O1D": it["dateStart"]} for it in self.items]
+        self.check(dict(self.game, STD=std))
+
+    def test_statistics_round(self):
+        self.ff.leagues = lambda: [{"L": "England. League Cup", "LI": 119237}]
+        game = dict(self.game, L="England. League Cup. Statistics Round", LI=5)
+        self.special.update(champId=5)
+        self.check(game)

@@ -226,12 +226,14 @@ are used when the match has a statistics id and its goals add up to the result:
   - Its count markets (highest-scoring match, draws, home wins, matches with both teams
     scoring, teams that scored exactly N goals, ...) need each match. The odds feed
     lists them (`STD`), and `settle` fetches their results.
-  - Snapshots saved before `STD` was kept go by the special's count, "5 Matches" or
-    "4 Matches, GMT 20:00". They take the league's first so many matches from the
-    special's kickoff, at that time if given.
+  - Snapshots saved before `STD` was kept go by the special's count: "5 Matches",
+    "4 Matches, GMT 20:00" or "15th Tour, 10 matches". They take the league's first so
+    many matches from the special's kickoff, at that time if given.
+  - A "Statistics Round" league's special covers a whole round. Its matches are in the
+    league it is named after.
   - Either way, the matches must add up to the special's own score in both halves, or
-    the count markets stay unsettled. Nine past specials did: Copa del Rey, League Cup
-    and Premier League.
+    the count markets stay unsettled. Ten past specials did: Copa del Rey, League Cup,
+    and the Premier League with its Statistics Round.
   - A match's regular time counts, as in the special's score.
   - `P` packs two numbers:
     - 1091: 150.025 is "matches over 1.5 goals: over 2.5";
@@ -297,7 +299,7 @@ Every market group seen has a rule, or a reason why the results can't decide it.
 
 ## Checks
 
-- `tools/test_settle.py`: 31 tests, hand-worked:
+- `tools/test_settle.py`: 35 tests, hand-worked:
   - Manchester City 5:0 Bradford with corners and cards (about 100 outcomes), and its
     real accumulator and performance-points lines;
   - extra time, a cancelled match, goal order, goal minutes, goal intervals;
@@ -311,10 +313,13 @@ Every market group seen has a rule, or a reason why the results can't decide it.
     count outcomes and two of its own markets; a special whose matches don't add up;
     one with a cancelled match;
   - all goals at one end, digit in the score, VAR, first goal kick, goals in the same
-    minutes of each half.
-- Multi-match specials: on past results, nine specials (Copa del Rey 2–3 and 15
-  December, League Cup 27–28 October, Premier League 13 December) each add up exactly,
-  half by half, from the league's first N matches after their kickoff.
+    minutes of each half;
+  - finding a special's matches: by its list, by its count, and for a Statistics Round.
+- Multi-match specials: on past results, ten specials each add up exactly, half by
+  half, from the league's first N matches after their kickoff: Copa del Rey (2–3 and
+  15 December), League Cup (27–28 October), Premier League (13 December), and the
+  Premier League Statistics Round (10 matches, 12–14 December, run offline through
+  `settle`).
 - Real results:
   - Man City–Bradford, from the sample `samples/GetGameZip_384802768.json`. The results
     API gives 5:0 (2:0,3:0), with kickoff at 19:45 UTC, 15 minutes before the scheduled

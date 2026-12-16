@@ -467,8 +467,24 @@ def find_result(v, cache):
     return item, ""
 
 
-# A multi-match special's count, as the odds feed (DI) and the results (dopInfo) give it.
-SPECIAL = re.compile(r"(\d+) Matches(?:, GMT (\d\d):(\d\d))?")
+# A multi-match special's count, as the odds feed (DI) and the results (dopInfo) give it:
+# "5 Matches", "4 Matches, GMT 20:00", "15th Tour, 10 matches".
+SPECIAL = re.compile(r"(\d+) matches(?:, GMT (\d\d):(\d\d))?", re.I)
+STATS_ROUND = ". Statistics Round"
+
+
+def member_league(v, cache):
+    """The league a special's matches are in: its own, or for a "Statistics Round" league
+    ("England. Premier League. Statistics Round") the league it is named after."""
+    name = v.get("L") or ""
+    if not name.endswith(STATS_ROUND):
+        return v["LI"]
+    if "leagues" not in cache:
+        cache["leagues"] = {lg.get("L"): lg.get("LI") for lg in leagues()}
+    parent = cache["leagues"].get(name[:-len(STATS_ROUND)])
+    if parent is None:
+        raise FeedError(f"no league named {name[:-len(STATS_ROUND)]!r} for its matches")
+    return parent
 
 
 def combined(item):
@@ -481,28 +497,31 @@ def combined(item):
 def special_members(v, item, cache):
     """The results of the matches a multi-match special ("Home vs Away") adds up, in
     order, or (None, why). The odds feed lists them (STD: teams and kickoffs). Snapshots
-    saved before that was kept go by the special's count, "5 Matches" or "4 Matches, GMT
-    20:00": the league's first so many matches from its kickoff, at that time if it gives
-    one. settle checks that they add up to the special's score, half by half; on the past
-    rounds tried (Copa del Rey, League Cup, Premier League, nine specials) they all did."""
+    saved before that was kept go by the special's count, "5 Matches", "4 Matches, GMT
+    20:00" or "15th Tour, 10 matches": the league's first so many matches from its
+    kickoff, at that time if it gives one. A "Statistics Round" special's matches are in
+    the league it is named after, over a whole round. settle checks that they add up to
+    the special's score, half by half; on the past specials tried (Copa del Rey, League
+    Cup, Premier League and its Statistics Round, ten in all) they all did."""
+    league = member_league(v, cache)
     listed = v.get("STD")
     if listed:
         found = []
         for m in listed:
-            game = {"LI": v["LI"], "S": m.get("O1D") or v["S"], "O1": m.get("O1", ""), "O2": m.get("O2", ""),
+            game = {"LI": league, "S": m.get("O1D") or v["S"], "O1": m.get("O1", ""), "O2": m.get("O2", ""),
                     "O1I": m.get("O1I"), "O2I": m.get("O2I")}
             it, why = find_result(game, cache)
             if it is None:
                 return None, f"{game['O1']} - {game['O2']}, a match of the special: {why}"
             found.append(it)
         return found, ""
-    m = SPECIAL.match(v.get("DI") or item.get("dopInfo") or "")
+    m = SPECIAL.search(v.get("DI") or item.get("dopInfo") or "")
     if not m:
         return None, "a multi-match special: the snapshot doesn't say which matches it adds up"
     n, s = int(m[1]), item.get("dateStart") or v["S"]
     at = f"{m[2]}:{m[3]}" if m[2] else None
     pool, picks, start = {}, [], (s // DAY - 1) * DAY
-    for key in ((v["LI"], start), (v["LI"], start + DAY)):
+    for key in ((league, start + k * DAY) for k in range(6)):   # a round can run over several days
         if key not in cache:
             if key[1] > time.time():
                 break
@@ -892,7 +911,7 @@ def run_settle(args):
             report.append({"id": v.get("CI"), "home": v.get("O1"), "away": v.get("O2"), "status": why})
             continue
         events, note = None, ""
-        if not args.score and (v.get("STD") or SPECIAL.match(item.get("dopInfo") or "")):
+        if not args.score and (v.get("STD") or SPECIAL.search(item.get("dopInfo") or "")):
             try:
                 members, why = special_members(v, item, cache)
             except FeedError as e:

@@ -173,10 +173,14 @@ curl -s --compressed 'https://1xbet.et/service-api/result/web/api/v3/games?champ
     "9:6(6:4,3:2)" from Liverpool–Chelsea 1:1 (then penalties), Sunderland–Brentford
     3:2, Bournemouth–Aston Villa 3:0, Manchester City–Brighton 2:2 (then penalties)
     and Fulham–Crystal Palace 0:1.
-  - On nine past specials, the league's first N matches from `dateStart` (at the
+  - On ten past specials, the league's first N matches from `dateStart` (at the
     `dopInfo` time, if given) added up exactly.
   - Sub-games "5 Matches. Corners" and "5 Matches. Yellow Cards" add up those
     statistics.
+- "Statistics Round" leagues ("England. Premier League. Statistics Round", 27 of them)
+  hold one special a round. Its result is under that league: "15th Tour, 10 matches",
+  dated at the round's first kickoff. Its matches are under the league it is named
+  after. The Premier League round of 12–14 December added up to its "15:19(6:10,9:9)".
 - Combined teams come as their own items too: "Liverpool/Sunderland/Fulham -
   Chelsea/Brentford/Crystal Palace" "4:4(4:3,0:1)".
 
@@ -667,8 +671,6 @@ own geo is 153, and the site sends its own country, not the visitor's.
 - `LineUps` could settle more: card reasons for "yellow card for simulation" (9375)
   and "for removing his top" (9478), and `roles` for "goalkeeper to get a yellow card"
   (3507). The reason texts for those cards haven't been seen yet.
-- "Statistics Round" leagues have their own "Home - Away" specials. It isn't known yet
-  whether their results list the matches under that league or its parent.
 
 ## UI text dictionaries (verified)
 

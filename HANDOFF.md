@@ -134,15 +134,16 @@ Session 7 widened it, at the user's request:
       now kept in snapshots), and `settle` fetches each result and checks that they
       add up to the special's score, half by half. Older snapshots go by the count
       ("5 Matches", "4 Matches, GMT 20:00"): the league's first N matches from the
-      special's kickoff. That added up on all nine past specials tried.
+      special's kickoff. That added up on all ten past specials tried. A "Statistics
+      Round" league's special covers a round of the league it is named after.
     - "All goals on one side of the field" (9929, 9930, 9972) is read as one end of
       the pitch (teams change ends at half time); the odds of 269 matches fit it.
     - Coverage on all 2,293 snapshots with a made-up 2:1: 84.3% from the results
       alone, 96.9% with match events. What's left needs per-player shots and fouls
       (the site has no football endpoint for them), corner minutes, penalties, goal
       kinds or in-play timing. Every market group seen has a rule or a reason.
-    - Checks: 31 hand-worked tests; real results (Man City 5:0 Bradford; 22
-      e-football matches, 98.1% settled, one checked option by option; nine
+    - Checks: 35 hand-worked tests; real results (Man City 5:0 Bradford; 22
+      e-football matches, 98.1% settled, one checked option by option; ten
       multi-match specials); the statistics feed's goals against the half scores of
       seven matches; expected returns under each match's fitted goal model.
     - Readings from the odds: HT-FT 2858/2859 is "half-time result, then full-time
@@ -174,11 +175,10 @@ All optional:
    `statisticfeed/api/v1/LineUps?gameId={SGI}` gives each player's events with the
    card's reason, `roles` (Goalkeeper) and the missing players; it could settle
    "yellow card for simulation" (9375) and "goalkeeper booked" (3507).
-3. Check where "Statistics Round" leagues' specials find their matches' results.
-4. Live-update WebSocket, via a HAR capture from the user's browser (DevTools,
+3. Live-update WebSocket, via a HAR capture from the user's browser (DevTools,
    Network, Preserve log, reload a match page, Save all as HAR). The site serves a
    JS-free page to automated clients, so don't automate a browser.
-5. 3009's prices fit "2nd-half result & 2nd-half total" better than its name; it is
+4. 3009's prices fit "2nd-half result & 2nd-half total" better than its name; it is
    settled by the name. The site's betting rules may settle it.
 
 The analysis scripts are not committed; the method is described in the docs.
