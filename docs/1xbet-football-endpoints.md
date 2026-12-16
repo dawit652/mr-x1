@@ -22,6 +22,9 @@ python3 tools/football_feed.py live
 python3 tools/football_feed.py game 399952743
 python3 tools/football_feed.py game 399952743 --timing   # adds goal-timing markets
 python3 tools/football_feed.py game 399952743 --tab 12     # one market tab (Result + Total)
+python3 tools/football_feed.py game 399952743 --all        # every market, with the site's names
+python3 tools/football_feed.py game 399952743 --group 17,9404
+python3 tools/football_feed.py names 9404 9406             # the site's names for market groups
 python3 tools/football_feed.py game <live id> --live
 ```
 
@@ -96,7 +99,7 @@ La Liga, Bundesliga). Ids 9–11 and 14–40 returned no groups.
 
 Only 72 of the 199 groups seen on those three games are in a tab besides "All
 markets". The tabs gave the analysis below a hint (a group in "Result + Total" is a goal
-market), but not names.
+market). The names come from the market templates described below.
 
 `id` is the match id from the page URL. It was verified with 384802768 (Man City vs
 Bradford, 1X2 1.195/9.1/14.5) and 399952743 (West Brom vs Sheffield Utd,
@@ -134,11 +137,68 @@ Each outcome is `{T: type, C: odds, CV: odds as text, P: line, CE: 1 on the main
 `P` is left out when the line is 0, just as zero scores are left out of `SC.FS`.
 Line markets (totals, handicaps) have one column per side in `E`, aligned by line.
 
+### Market and outcome names (verified)
+
+The site names every `G` and `T` in JSON templates that its betting app loads:
+
+```bash
+curl -s --compressed 'https://1xbet.et/genfiles/betting-admin/market-templates/bets_model_map_full_en.json'
+curl -s --compressed 'https://1xbet.et/genfiles/betting-admin/market-templates/bets_model_full_en_0.json'
+```
+
+- `bets_model_map_{style}_{lang}.json` maps each chunk id to the range of `G` codes it
+  holds: `"1": [4, 12]` up to `"81": [11720, 11763]`.
+- `bets_model_{style}_{lang}_{chunk}.json` holds those groups:
+  `{chunk: {G: {"N": group name, "C": columns, "GN": {...}, "M": {T: {"N": outcome name, "T": template type, "G", "ST"}}}}}`.
+- Chunk 0 isn't in the map. It holds 66 core groups (1, 2, 8, 14, 15, 17, 19, 62, 99 and
+  others), and the app looks there first.
+- `style` is `full` or `short`, the site's two naming styles. `lang` is the language code:
+  `fr` gives French names, for example. Only `en` was checked against the feed.
+
+The 82 files hold 5,063 groups across all sports. Every group seen in the samples (258)
+and every outcome code in them has a template. They are listed with their names in
+[football-market-names.md](football-market-names.md).
+
+In a name, `^1^` and `^2^` are the home and away team, `()` is a number taken from `P`,
+and `[]` is a player's name (the outcome's `PL.N`). The outcome's template type says how
+`P` splits into those numbers. These are the types football uses, read from the betting
+app's name parser:
+
+| Type | `P` | Example |
+|---|---|---|
+| 1 | not used | "Both Teams To Score - Yes" |
+| 3 | the number; handicaps (`G` 2, 2854 and others) get a sign | 2.5 → "Total Over 2.5"; −1.5 → "Handiсap Brentford (-1.5)" |
+| 5 | a + b/1000 | 1.002 → "Correct Score 1-2"; 76.09 → "Goal From 76 To 90 Minute - Yes"; 120.15 → "Total Goal Minutes 120-150" |
+| 7, 9 | 7: the player's name goes in "[]". 9: the same, and `P` in "()" | 7 → "(player) To Score A Goal At Any Time - Yes"; 9 with 1.5 → "(player) To Score Including Substitutions Over (1.5)" |
+| 13 | L1×100 + L2/100 | 50.015 → "First Half Total Over 0.5 And Second Half Total Over 1.5 - Yes" |
+| 17 | L×100 + M/1000 | 150.06 → "Total Over 1.5 In 60 Minute" |
+| 37 | the whole number | 3 → "Total Exactly 3 (3Way)" |
+| 39 | M + N/1000 | 15.001 → "Brentford To Score Its Goal 1 Up To 15 Minute - Yes"; 30.002 → "Goal 2 Will Be Scored Up To 30 Minute - Yes" |
+| 41 | ±N as a starting score | 1 → "European Handicap 1:0 X"; −2 → "European Handicap 0:2 X" |
+| 75 | L×100 + a/100 + b/10⁴ | 50.0014 → "Each Team Total Over 0.5 From 0:00 To 14:59 - Yes" |
+| 81 | x1×100 + y1 + x2/100 + y2/10⁴ | 0.0001 → "Brentford Or 0-0 Or 0-1 - Yes"; 200.0002 → "Score 2-0 Or 0-2 During The Match - Yes" |
+| 117 | H×1000 + L/1000 | −1500.0025 → "Handicap Brentford -1.5 + TO 2.5" |
+| 123 | h1×10⁶ + a1×10⁴ + h2×100 + a2 + h3/100 + a3/10⁴ | 1020103.0104 → "Correct Score 1-2 Or 1-3 Or 1-4 - Yes" |
+
+The feed leaves `P` out when it is 0, so a missing `P` reads as 0 (correct score 0-0).
+Some templates carry the site's own typos. 67 handicap templates, `G` 2 and 2854 among
+them, spell "Handiсap" with a Cyrillic "с". 9429's 10344 reads "Over () - No", where the
+odds and the sister group 10106 say "Under () - Yes". Match markets on `G` and `T`, not
+on their text.
+
+How it was found: every page's server state names the betting app's entry script
+(`scriptsToLoad`: `/sys-static/sys-betting-app-static/Desktop/Default/entry-….js`), even
+the JS-free pages served to automated clients. That script builds the template URLs
+(`/genfiles/betting-admin/market-templates`, `bets_model_map`, `bets_model`) and holds the
+name parser (`betNameParser.transformBetNameByType`), which `tools/football_feed.py`
+ports for the types above.
+
 ### Market codes
 
-These are inferred from the odds, first on two pre-match games and one live game,
-then on 21 pre-match and up to 10 live matches (method under the table). The site's
-name dictionaries don't use these numeric codes (see below).
+These were first inferred from the odds, on two pre-match games and one live game,
+then on 21 pre-match and up to 10 live matches (method under the table). All of them
+were then checked against the site's own names (previous section). The rows use the
+site's meaning, and the rows it corrected say so.
 
 | `G` | Market | `T` codes | Evidence |
 |---|---|---|---|
@@ -148,15 +208,16 @@ name dictionaries don't use these numeric codes (see below).
 | 2 | Handicap | 7 home, 8 away (`P` = handicap) | Home −5.5 at 11.6, away +5.5 at 1.001; ±0 matches draw-no-bet |
 | 15 | Home team total | 11 Over, 12 Under | Man City over 1.5 at 1.18 |
 | 62 | Away team total | 13 Over, 14 Under | Bradford over 0.5 at 1.78 |
-| 136 | Correct score | 731 (3786 probably "any other") | `P` = home + away/1000: 1.001 = 1:1, 0.002 = 0:2, no `P` = 0:0. 0:0 at 11.6 matches "no 1st goal" in G=20 |
+| 136 | Correct score | 731 score, 3786 any other score | `P` = home + away/1000: 1.001 = 1:1, 0.002 = 0:2, no `P` = 0:0. 0:0 at 11.6 matches "no 1st goal" in G=20 |
 | 20 | Which team scores goal N | 388 home, 389 away, 390 no such goal (`P` = goal number) | "No 2nd goal" 7.44 = Under 1.5 (G=17) 7.44; "no 1st goal" 11.6 = 0:0 |
 | 19 | Both teams to score | 180 Yes, 181 No; 11273 Yes / 11274 No with `P=N` = each team scores N+ goals | Yes matches the goal model within sd 0.008 over 20 matches. `P` = 2, 3, 4 all occur; the 2+ reading fits best (sd 0.04) |
-| 8863 | Short correct-score list (up to 3:3) | 8617 score (`P` as in G=136), 8618 probably "any other score" | Every score has the same price as G=136, in the full match and in the 1st-half sub-game |
-| 104 | How goal N is scored | 818 shot (1.32), 819 header (5.1), 821 penalty (7.9), 2488 no goal (11.6); 820 (35) and 822 (22) are own goal and free kick, order unconfirmed (`P` = goal number) | Brentford–Newcastle, `P=1`. "No goal" 11.6 = 0:0 in G=136 |
-| 11581 | 1X2 at a higher margin | 16684 home, 16685 draw, 16686 away | Same probabilities as G=1 (sd 0.02–0.04 over 20 matches), overround 5.3% against G=1's 1.5% |
-| 100 | Probably to qualify (cup tie) | 794 home, 795 away | 1.09 / 7.4 on a League Cup match |
+| 8863 | Short correct-score list (up to 3:3) | 8617 score (`P` as in G=136), 8618 any other score | Every score has the same price as G=136, in the full match and in the 1st-half sub-game |
+| 104 | How goal N is scored | 818 shot from open play (1.32), 819 header (5.1), 820 direct free kick (35), 821 penalty (7.9), 822 own goal (22), 2488 no goal (11.6) (`P` = goal number) | Brentford–Newcastle, `P=1`. "No goal" 11.6 = 0:0 in G=136 |
+| 11581 | 1X2 "2UP" (site name "1X2 (2UP)", usually an early payout once a team leads by two goals) | 16684 home, 16685 draw, 16686 away | Close to G=1's probabilities (sd 0.02–0.04 over 20 matches) with a 5.3% overround against G=1's 1.5%. The early payout would explain the difference |
+| 100 | To qualify (cup tie) | 794 home, 795 away | 1.09 / 7.4 on a League Cup match |
 | 11212 | Result & both teams to score | Yes: 15770 home win, 15772 draw, 15771 away win. No (the complement): 15773, 15775, 15774. With `P=N` (15776–15781): the same, with each team scoring N+ | Each of the six base outcomes fits within sd 0.004–0.07 over 20 matches. "No" is "not (result and both score)", e.g. 15773 = X2 or no BTTS |
 | 11412 | Double chance & both teams to score | Yes: 16259 1X, 16258 12, 16260 X2. No (the complement): 16262, 16261, 16263. `P=N` variant 16264–16269 | Fits within sd 0.007–0.019 over 20 matches |
+| 9322 | No BTTS & double chance | 9954 no BTTS & 1X, 9956 no BTTS & X2; 9955 and 9957 are their "No" sides | sd 0.072 / 0.138. Read as "team to score" before the site's names |
 | 14 | Total goals odd/even | 182 Even, 183 Odd | sd 0.016 over 7 live matches |
 | 91 | Home team goals odd/even | 755 Even, 757 Odd | 3 live matches |
 | 92 | Away team goals odd/even | 766 Even, 767 Odd | 3 live matches |
@@ -168,13 +229,14 @@ name dictionaries don't use these numeric codes (see below).
 | 87 | Total goals: exactly / under / over N | 741 exactly `P`, 743 under `P`, 739 over `P` | Pre-match: over sd 0.03–0.04, exactly 0.01–0.04 over 20 games. The live fit was looser |
 | 88 | Home team goals: exactly / under / over N | 751 exactly, 753 under, 749 over | Over confirmed on pre-match games (sd < 0.03) |
 | 89 | Away team goals: exactly / under / over N | 764 exactly, 765 under, 763 over | All three confirmed on pre-match games (sd < 0.03) |
-| 9 | Another goal in the match (live) | 215 Yes, 178 No | 2 live matches |
-| 11 | Half-time / full-time | 15–23 = 1/1, 1/X, 1/2, X/1, X/X, X/2, 2/1, 2/X, 2/2; 2858 and 2859 are extras (1H 1 & 2H 2, 1H 2 & 2H 1) | 1/1, X/1, X/2 and 2/2 fit within sd 0.011–0.036 over 20 pre-match games; the long-odds outcomes fit the same order |
-| 154 | Probably the last goal | 475 home, 476 no goal, 477 away | Pre-match prices fit first goal and last goal equally: the model gives both the same odds. Live, once a goal is in, 476 is gone and 475 + 477 sum to about 1.08. A last-goal market keeps two outcomes then; a first-goal market would be settled and a next-goal market would keep "no goal" |
+| 9 | Draw 0-0 (site name "Draw") | 178 Yes, 215 No | 2 live matches at 0:0, where it means "no further goal". Read as "another goal" before the site's names |
+| 11 | Half-time / full-time | 15–23 = 1/1, 1/X, 1/2, X/1, X/X, X/2, 2/1, 2/X, 2/2; 2858 and 2859 are the site's "HT-FT 1/2 X" and "HT-FT 2/1 X". Their meaning is unclear: neither "home leads at half-time and doesn't win" nor "home wins the 1st half and away the 2nd" fits cleanly | 1/1, X/1, X/2 and 2/2 fit within sd 0.011–0.036 over 20 pre-match games; the long-odds outcomes fit the same order |
+| 154 | Last goal | 475 home, 476 no goal, 477 away | Site name "Last Goal". Pre-match prices fit first and last goal equally; live, once a goal is in, 476 is gone and 475 + 477 sum to about 1.08 |
 | 18 | Highest-scoring half | 188 1st half, 189 equal, 190 2nd half | sd 0.011–0.019 over 20 pre-match games |
 | 32 | Goal in both halves | 478 Yes, 479 No | sd 0.012 |
 | 43 | Home team wins at least one half | 504 Yes, 505 No | sd 0.011 |
 | 44 | Away team wins at least one half | 506 Yes, 507 No | sd 0.019 |
+| 49 | Draw in at least one half | 516 Yes, 517 No | sd 0.009. Read as "goal in minutes 81–90" before the site's names |
 | 71 | 1st-half result & 2nd-half result | 669 1/1, 668 1/X, 667 1/2, 666 X/1, 665 X/X, 673 X/2, 671 2/1, 672 2/X, 670 2/2 | sd 0.011–0.043, except X/X (665), which is left over by elimination |
 | 2422 | Home team's highest-scoring half | 2808 1st, 2809 equal, 2810 2nd | 2 of 3 fit within sd 0.03 |
 | 2424 | Away team's highest-scoring half | 2811 1st, 2812 equal, 2813 2nd | sd < 0.03 |
@@ -183,11 +245,13 @@ name dictionaries don't use these numeric codes (see below).
 | 2667 | Draw & total | 201 X & under, 203 X & over; 202 and 204 are the "No" sides | sd 0.01–0.03 |
 | 2444 | Both teams to score & total | 3523 BTTS & over `P`, 3525 BTTS & under; 3524 and 3526 are the "No" sides | sd 0.01–0.02 |
 | 858 | No BTTS & total | 1820 no BTTS & under `P`, 1822 no BTTS & over; 1821 and 1823 are the "No" sides | sd ≤ 0.02 |
-| 2866 / 2867 | Away / home team to score | 205 away Yes, 200 No; 210 home Yes, 195 No | sd 0.03 |
-| 3309 / 3311 | Home / away team scores exactly `P` | 4555 / 4563 Yes; 4556 / 4564 No | sd 0.01–0.02 |
+| 2866 / 2867 | Home / away team wins to nil | 200 / 195 Yes, 205 / 210 No | sd 0.054 / 0.086. Read as "team to score" before the site's names |
+| 3309 / 3311 | Home / away team goals: `P` or fewer, exactly `P`, `P` or more | 4554 `P` or fewer (seen for 3309 only), 4555 / 4563 exactly `P`, 4556 / 4564 `P` or more | Exactly `P`: sd 0.047 / 0.050 over 80 prices. 4556 / 4564 were read as "No" before the site's names |
 | 9939 | Total goals: exact, range, at most, at least | 4548 exactly `P`, 4550 between a and b (`P` = a + b/1000), 4546 `P` or fewer, 4552 `P` or more; 4549, 4551, 4547 and 4553 are their "No" sides | sd 0.01–0.03 |
-| 6681, 10037, 10038 | Team scores in both halves | 5194 and 486 home Yes; 488 away Yes; the other outcome in each is No | sd 0.02–0.03 |
-| 10161 | Draw: yes/no | 179 Yes, 216 No | 216 fits "no draw" within sd 0.02 |
+| 6681 | Each team to score in both halves | 5194 home, 5195 away (single outcomes) | sd 0.02–0.03 |
+| 10037 / 10038 | Home / away team scores in both halves | 486 / 488 Yes, 487 / 489 No | sd 0.02–0.03 |
+| 10161 | Score draw (a draw with goals) | 179 Yes, 216 No | 179: sd 0.031. Read as "draw" before the site's names |
+| 10034 | A team comes from behind and wins | 1810 Yes, 1811 No | 1810: margin 1.17, sd 0.039 |
 
 The pre-match sample used 21 matches from 7 leagues. Each was checked against a Poisson goal model fitted to its own 1X2 and totals, splitting the match 45/55 between halves. The live checks used the live matches available at the time, with the model fitted from the current score. `sd` is the spread of log(implied ÷ model) across matches: a small, steady spread means the name fits.
 
@@ -204,9 +268,9 @@ within sd 0.05.
 |---|---|---|---|
 | a + b/1000 | 1.015, 16.03, 76.09 | Minutes a to b. The end is in thousandths, so .03 = 30 and .09 = 90 | 887, 12, 13, 130, 2456, 2458, 10049–10052, 8015, 10035, 34 |
 | L×100 + M/1000 | 50.015, 150.06 | Over/under L by minute M: 0.5 by 15, 1.5 by 60 | 309, 9151, 9152 |
-| L×100 + M/10⁴ | 50.0014 | The same with a clock minute: 14 means up to 14:59 | 9346, 9380, 9381 |
+| L×100 + a/100 + M/10⁴ | 50.0014 | The same with clock minutes: from a:00 to M:59 (a = 0 in the samples) | 9346, 9380, 9381 |
 | M | 15, 30, 60, 75 | At or by minute M | 303, 305, 763, 2412, 2414 |
-| M + 0.001 | 15.001 | By minute M | 2884, 2886 |
+| M + N/1000 | 15.001, 30.002 | Goal N by minute M | 2884, 2886 (N = 1 in the samples), 96 (live, N = 2) |
 | h + a/1000 | 1.001 = 1:1, 0.002 = 0:2 | A score | 136, 8863, 9107 |
 | a + b/1000 | 2.003 | A goal count or margin from a to b | 864, 9939, 2876, 2878, 3005 |
 | x + y/1000 | 2.001 | A team's x-th goal, in half y (x alone: no x-th goal) | 2888, 2890 |
@@ -235,30 +299,28 @@ checked at that line: the model should give each side about the same chance ther
 | 887 | Goal in minutes a–b | 2949 Yes, 2950 No | Interval |
 | 12 | Team scores in minutes a–b | 2951 home, 2952 away | Interval |
 | 13 | Team doesn't score in minutes a–b | 2953 home, 2954 away | Interval |
-| 49 | Goal in minutes 81–90 | 517 Yes, 516 No | none |
-| 50 | Goal in minutes 1–10 (8 matches) | 518 Yes, 519 No | none |
 | 309 | Total goals by minute M: over/under | 1197 Over, 1198 Under | Line by minute |
 | 9151 / 9152 | Home / away team goals by minute M: over/under | 9436 / 9438 Over, 9437 / 9439 Under | Line by minute |
 | 9380 / 9381 | The same as 9151 / 9152, with a clock minute in `P` | 13538 / 13542 Over, 13539 / 13543 Under | Line by clock minute |
-| 2884 / 2886 | Home / away team scores by minute M | 814 / 816 Yes, 815 / 817 No | M + 0.001. Same prices as 9151 / 9152 at 0.5 |
-| 9346 | Both teams score by minute M | 13546 Yes, 13547 No | Line by clock minute |
+| 2884 / 2886 | Home / away team scores its goal N by minute M | 814 / 816 Yes, 815 / 817 No | M + N/1000, N = 1 in the samples. Same prices as 9151 / 9152 at 0.5 |
+| 9346 | Each team scores over L by minute M | 13546 Yes, 13547 No | Line by clock minute. L = 0.5 in the samples: both teams score by minute M |
 | 763 | Both teams score by minute M | 1503 Yes, 1504 No | M |
 | 303 | Result at minute M | 1189 home, 1190 draw, 1191 away | M |
 | 305 | Double chance at minute M | 1192 1X, 1193 12, 1194 X2 | M |
 | 75 | Half of the first goal | 651 1st, 652 2nd, 653 no goal | none |
 | 130 | Time of the first goal | 1781 in minutes a–b (10- or 15-minute bands), 1720 at minute 81 or later, 2948 no goal | Interval, or 81 |
+| 73 | First goal by or after a fixed minute | 654 / 656 / 658 / 660 / 662 by minute 15 / 30 / half-time / 60 / 75; 655 / 657 / 659 / 661 / 663 from minute 16 / 31 / 46 / 61 / 76; 664 no goal | none. 654–662 fit within sd 0.007–0.053 over 17 matches; 663 is looser (sd 0.11). 664 is priced at 2.4 times its chance (sd 0.40), like 2440's "no goals" |
 | 8015 | Time of the first goal, split near its median | 480 by minute M, 481 after M, 482 no goal | Interval. M is set per match, around minute 20 |
 | 2416 | First goal: team and time | 2795 home by minute 30, 2796 home from 31, 2797 away by 30, 2798 away from 31, 2799 no goal | 30 or 31 |
 | 2412 / 2414 | Home / away team's first goal by or after minute M | 2791 / 2793 by minute `P` (15, 30, 45, 60, 75), 2792 / 2794 from minute `P` (16–76). Not scoring is in neither. In 2 of 19 matches 2791 / 2793 came with `P` = 61 and 76 and were priced as the "No" side of 2792 / 2794 at the same `P` | M |
 | 2456 / 2458 | Time of the home / away team's first goal | 2854 / 2856 in minutes a–b (15-minute bands), 2855 / 2857 the team doesn't score | Interval |
 | 10049 / 10050 | Home / away team's first goal in minutes a–b | 2557 / 2559 Yes, 2558 / 2560 No | Interval |
-| 10051 / 10052 | Home / away team scores in minutes a–90 | 2561 / 2563 Yes, 2562 / 2564 No | Interval, a = 52–56 |
+| 10051 / 10052 | Home / away team's last goal is in minutes a–b | 2561 / 2563 Yes, 2562 / 2564 No | Interval, a = 52–56 and b = 90, which makes it the same as scoring in minutes a–90 |
 | 11396 / 11397 | Home / away team's first goal is in half `P` | 1147 / 1149 Yes, 1148 / 1150 No | 1 or 2 |
 | 2888 / 2890 | Half of the home / away team's x-th goal | 4406 / 4407 in half y, 4408 / 4409 the team has no x-th goal | x + y/1000, or x |
 | 34 | Time of the 2nd goal | 483 minutes 1–55, 484 56–90, 485 no 2nd goal | Interval |
 | 10035 | Time of the last goal | 837 in minutes a–b (split near minute 75), 962 no goal | Interval |
 | 9348 | Sum of the goal minutes: over/under | 10010 Over, 10011 Under | Line. Implied P(over) matches the model within sd 0.018 over 37 lines |
-| 2740 | Probably the first goal comes after minute 10 (6 matches) | 3573 Yes, 3572 probably No | 10 |
 | 9934 / 9935 | Sum of the home / away team's goal minutes: over/under | 12158 / 12160 Over, 12159 / 12161 Under | Line set per match (Bayern at home 131.5, Bournemouth's opponents away 21.5). Within sd 0.010 / 0.015 over 17 matches |
 | 10041 / 10042 | Minutes the home / away team is in the lead: over/under | 1029 / 1031 Over, 1030 / 1032 Under | Line set per match. When the other side is clearly stronger, 10042 sits at 0.5 with uneven odds. Within sd 0.010 / 0.008 over 17 matches |
 | 10043 | Minutes the scores are level: over/under | 1033 Over, 1034 Under | Line set per match, 29.5–43.5. Within sd 0.011 over 20 matches |
@@ -268,18 +330,21 @@ checked at that line: the model should give each side about the same chance ther
 | `G` | Market | `T` codes | Notes |
 |---|---|---|---|
 | 60 | Race to `P` goals | 578 home, 579 away, 580 neither | `P` = 2–4 |
-| 864 | Winning margin | 1828 home by exactly `P`, 1830 home by a–b, 1834 away by exactly `P`, 1836 away by a–b, 2450 draw; 1829, 1831, 1835 and 1837 are their "No" sides | 2833 and 2835 unclear |
+| 864 | Winning margin | 1828 home by exactly `P`, 1830 home by a–b, 1834 away by exactly `P`, 1836 away by a–b, 2450 draw; 1829, 1831, 1835 and 1837 are their "No" sides. 2832 / 2833 home / away by exactly `P` and 2834 / 2835 home / away by `P` or more are single outcomes | |
 | 2876 / 2878 | Home / away team goals between a and b | 1747 / 1749 Yes, 1748 / 1750 No | `P` = a + b/1000, e.g. 0.001 = 0–1 |
 | 3005 | Result & total between a and b | 3984 home win, 3988 away win | |
+| 9107 | Score X:Y at some point in the match | 9250 Yes, 9251 No | `P` = score |
+| 8097 | Score X:Y or Y:X at some point | 7171 Yes | `P` = two scores |
+| 3265 | One of three correct scores | 7197 Yes | `P` = three scores |
 | 285 | Each team's goals against 1.5 | 1145 both teams over 1.5, 1143 both under; 1146 and 1144 are their "No" sides | margin 1.23 / 1.16, sd 0.038 / 0.040 |
 | 901 | Each half's goals against 1.5 | 512 over 1.5 in both halves, 514 under 1.5 in both halves; 513 and 515 are their "No" sides | sd 0.035 / 0.031; 514's prices differ from 285's 1143 |
 | 2851 | Both teams to score & total 2.5 | 2837 BTTS & over, 2838 no BTTS & over, 2839 BTTS & under (1:1), 2840 no BTTS & under | sd 0.021–0.062 |
-| 8931 | Goals of the higher-scoring team: over/under | 8788 Over, 8789 Under | |
-| 2880 / 2882 | Home / away team scores `P` goals in a row | 1125 / 1127 Yes, 1126 / 1128 No | `P` = 2–4 |
+| 8931 | At least one team scores over `P` | 8788 Yes, 8789 No | The same as the higher-scoring team's goals over `P` |
+| 2880 / 2882 | Home / away team scores `P` or more goals in a row | 1125 / 1127 Yes, 1126 / 1128 No | `P` = 2–4 |
 | 3493 | Either team scores `P` goals in a row | 4852 Yes, 4853 No | `P` = 2–4 |
 | 275 | Winning margin, either team | 4850 decided by exactly `P` goals, 4918 by `P` or more; 4851 and 4919 are their "No" sides | `P` = 1–3. sd 0.017–0.024 at `P` = 1 and 2, looser at 3 |
 | 852 | A team wins to nil | 1808 Yes, 1809 No | sd 0.021 / 0.010 |
-| 3009 | 2nd-half result & 2nd-half total over 1.5 | 3996 home wins the 2nd half and it has 2+ goals, 4000 the same for away; 3997 and 4001 are their "No" sides | sd 0.035 / 0.054 |
+| 3009 | Match result & 1st-half total over `P` | 3996 home win & 1st half over `P`, 4000 away win & 1st half over `P`; 3997 and 4001 are their "No" sides | `P` = 1.5. The site's name fits within sd 0.083 / 0.104. The reading used before, 2nd-half result & 2nd-half total over 1.5, fits more tightly (sd 0.035 / 0.054), so the prices may not follow the name |
 
 #### Result & team total (keyed by `GS`)
 
@@ -319,54 +384,58 @@ odds, taking the two as independent.
 | 281 | Draw & total corners over/under `P` | 1133 draw & over, 1131 draw & under; 1134 and 1132 are their "No" sides | sd 0.021 / 0.059 |
 | 283 | Win & total corners over/under `P` | 1137 home win & over, 1135 home win & under, 1141 away win & over, 1139 away win & under; 1136, 1138, 1140 and 1142 are their "No" sides | sd 0.030–0.088 |
 
-#### Probable
+### Groups named by the templates
 
-| `G` | Market | `T` codes | Notes |
+The site's templates name every group seen in the samples. All 258 are listed in
+[football-market-names.md](football-market-names.md), and the tables above cover
+122 of them. The groups below are goal markets that the odds alone couldn't name.
+After the templates named them, each was checked against the goal model or the
+simulation, as above.
+
+| `G` | Market | `T` codes | Check |
 |---|---|---|---|
-| 9107 | Score X:Y at some point in the match | 9250 Yes, 9251 No | `P` = score |
-| 8097 | Score X:Y or Y:X at some point | 7171 | `P` = two scores |
-| 3265 | One of three correct scores | 7197 | `P` = three scores |
-| 10034 | A team wins from behind | 1810 Yes, 1811 No | 1810: margin 1.17, sd 0.039 |
-| 9322 | Team to score | 9957 home Yes, 9956 home No, 9955 away Yes, 9954 away No | |
-| 73 | Goal specials | 662 goal in the match, 658 goal in the 1st half, 660 goal in the 2nd half, 656 goal in both halves, 664 probably no goal | 654, 655, 657, 659, 661 and 663 unclear |
+| 3007 | Home win / draw / away win in the 1st half or the match | 3990 / 3992 / 3994 Yes, 3991 / 3993 / 3995 No | Yes sides: sd 0.012–0.018 |
+| 3011 | 1st-half total over L1 and 2nd-half total over L2 | 4002 Yes, 4003 No | `P` = L1×100 + L2/100 (50.015 = 0.5 and 1.5). sd 0.026 |
+| 3239 | The halves are won by different teams | 4466 Yes, 4467 No | sd 0.023 |
+| 10046 / 10047 | Home / away team wins both halves | 508 / 510 Yes, 509 / 511 No | 508: sd 0.028 |
+| 10048 | Both halves drawn | 2353 Yes, 2354 No | sd 0.041 |
+| 10039 / 10040 | Home / away team wins by exactly one goal or draws | 500 / 502 Yes, 501 / 503 No | 500: sd 0.016 |
+| 9897 | Both teams score in at least one half | 12031 Yes, 12032 No | sd 0.018 |
+| 860 | Both teams score in both halves | 1824 Yes, 1825 No | sd 0.097 (long odds) |
+| 9404 | Only the home team / only the away team / only one team scores in both halves | 10209 / 10211 / 10213 Yes, 10210 / 10212 / 10214 No | 10209: sd 0.041. 10213: sd 0.012 |
+| 10096 | Neither team scores in both halves | 10215 Yes, 10216 No | sd 0.015 |
+| 2418 | Home / away team keeps a clean sheet | 2803 home, 2804 away | sd 0.055 / 0.114 |
+| 2440 | Which teams score | 2828 only home, 2829 only away, 2831 no goals | 2828 / 2829 are the same events as 2866 / 2867's win to nil. 2831 is priced at 2.4 times its chance (sd 0.38), like 73's "no goal" |
+| 829 | Half-time / full-time & total over `P` | 1652 home/home & over, 1668 away/away & over; 1653 and 1669 are their "No" sides | `P` = 2.5. sd 0.055 / 0.085 |
+| 9898 | Win or a correct score | 12033 home win or score `P`, 12035 away win or score `P`; 12037 / 12039 the same with two scores | sd 0.024–0.038 |
+| 9313–9316 | Home / away team scores goal number `P` & the result (9313 / 9314) or double chance (9315 / 9316) | 9918–9941, Yes / No pairs: home win, draw, away win, then 1X, 12, X2 | `P` = 1 in the samples: the team scores the first goal. sd 0.026–0.048 |
+| 7875 / 7877 / 7879 / 7881 | Team scores first & wins / doesn't win / draws / loses | 6844–6859: home Yes, home No, away Yes, away No for each | No sides: sd 0.004–0.016. Yes sides: sd 0.033–0.097, at margins up to 1.67 on long odds |
+| 10032 / 10033 | Home / away team comes from behind and wins | 496 / 498 Yes, 497 / 499 No | No: sd 0.017 / 0.026. Yes: sd 0.14 / 0.19 at margins of 1.6 / 1.8 (long odds) |
+| 2474 | Home / away team comes from behind and wins or draws | 5209 / 5211 Yes, 5210 / 5212 No | Yes: sd 0.057 / 0.055. No: sd 0.015 / 0.008 |
+| 10060 / 10061 | Home / away team leads at some point and doesn't lose | 4854 / 4856 Yes, 4855 / 4857 No | sd 0.016–0.027 |
+| 10577 | Either team trails at some point and avoids defeat | 14173 Yes, 14174 No | sd 0.037 / 0.016 |
+| 11619 | Each team leads at some point | 16797 Yes, 16798 No | sd 0.033 / 0.007 |
+| 10204 | Home / away team's longest spell without a goal is under `P` minutes | 13109 / 13113 Yes, 13110 / 13114 No | sd 0.026–0.030. It explains why each line moves with one team's strength only |
+| 108 | Sum of the goal minutes, in three bands | 1802 `P` or fewer, 827 a–b, 1803 `P` or more | `P` = 119, 120.15 (120–150) and 151. sd 0.018–0.034 |
 
-### Still unmapped
+The comeback, lead and first-goal rows use the simulation's goal order. A long-odds
+side often carries a much larger margin than its short-odds side, so the short side
+fits more tightly.
 
-Most of these appear in at least 10 of the 21 pre-match matches (a full game has about
-200 groups). None fits a goal-based reading cleanly. Most sit in no tab besides "All
-markets"; those may be about other events, such as cards, corners or penalties.
+The other 103 groups are named in football-market-names.md only. Most can't be priced
+from goals: penalties, sending-offs and cards (50, 883, 10098–10103 and others), corners
+(mostly in the Corners sub-game, plus 2740, a goal within `P` seconds of a corner), how
+goals are scored (61 own goal, 8201 header, 8213 from outside the box) and player markets
+(119, 158 substitute to score, 160, 162). The rest are goal markets that weren't checked:
+mostly live-only groups (next goal with a handicap, result after N goals, method of
+qualifying), multi-goal bands (7961, 8801, 8803) and the "behind by N goals" specials
+(9555, 10085, 10086, 10094, 10095).
 
-- 104's own goal / free kick pair (820, 822).
-- 108: three outcomes with `P` = 119, 120.15 and 151.
-- 10204: two even-odds lines per match. The first moves only with the home team's
-  expected goals, the second only with the away team's. The closest reading, the
-  average minute of that team's goals (late if none), fits loosely (sd 0.016–0.053).
-- 158 ("Players" tab): 965 / 966 at 2.3–2.45 / 1.49–1.55 in every Premier League and
-  Bundesliga game, whatever the teams. Not a team market.
-- "Goals" tab: 160, 162, 800, 860, 2418. 800's prices follow the league, not the teams
-  (Premier League 3.4, Bundesliga 4.0, La Liga 4.6–5.5), and its outcome codes differ by
-  league (1552 / 1553 or 2789 / 2790).
-- Comeback and lead specials: 10032, 10033 ("Popular" tab), 3239, 2474, 883. Only
-  their likely sides (priced about 1.03–1.2) fit comeback readings, and that proves
-  little. 2474 loosely fits "led but didn't win" (5211 home, 5209 away; sd 0.055).
-- 3007 (three yes/no pairs), 3011 ("Total" tab; `P` = 50.015 and 150.005),
-  829 ("Result + Total" tab; two pairs at 2.5), 10060 / 10061 (a home / away pair)
-  and 864's 2833 / 2835.
-- Other two-way specials, in no tab: 61, 2440, 7875–7881, 8201, 8213,
-  9313–9316, 9404–9408, 9418, 9422–9428, 9894, 9897, 9898, 9929/9930, 9972, 10039,
-  10040, 10044–10048, 10062–10105, 10262, 10577, 11607/11608, 11619.
-- About 40 more groups appear in fewer than 10 of the 21 matches.
-- Seen only in earlier samples: 96, 854, 3559, 3561, and the live-only 1032, 7961, 9913,
-  10190.
-
-Coverage of the 21 pre-match matches: 114 of 212 groups are named and 8 more are
-probable, which is 86% of all outcomes. Of the 167 groups seen in at least 10 matches,
-48 are left.
-
-The site's own market names are listed under "UI text dictionaries".
-`tools/football_feed.py game` prints the named markets at their main line. With
+`tools/football_feed.py game` prints the main markets at their main line. With
 `--timing` it also prints the goal-timing markets, with `P` decoded ("min 16-30",
 "1.5 by min 60"). `--tab N` passes `marketType=N`, so only that tab's groups come back.
+`--all` prints every group with the site's names filled in, `--group G,G` only those
+groups, and `--short` uses the site's short names. `names G ...` prints a group's templates.
 
 ## Not working (HTTP 406)
 
@@ -386,15 +455,10 @@ headers) from a browser capture: DevTools → Network → Keep log → reload �
 
 ## Still to do
 
-- Name the groups under "Still unmapped". Odds alone are unlikely to name them: most
-  look like card, corner or penalty markets, which the goal model can't price. The
-  site's name dictionaries are reachable (see "UI text dictionaries" below), but they
-  key market names by slug, not by the feed's numeric `G`. The `G`-to-slug mapping
-  lives in the betting-app JS, which hasn't been obtained. Ways in: compare odds with
-  the match page in a browser, or use a HAR capture, which includes the betting-app
-  bundle URLs.
 - Check whether live odds updates are pushed over a WebSocket (browser capture,
   Socket tab).
+- Get the list methods under "Not working" to answer, from the same capture. This is
+  optional: the HTML pages already give the league and match ids.
 
 ## UI text dictionaries (verified)
 
@@ -409,3 +473,5 @@ headers) from a browser capture: DevTools → Network → Keep log → reload �
   Handicap, Individual Total 1/2, Both to score / GG/NG, Correct Score, 1X2&O/U,
   GG&O/U, 12&GG/NG, 1/2&Goals and Who will score. `main` holds labels such as
   "Both Teams To Score – Yes/No".
+- These dictionaries key names by slug, not by the feed's `G` and `T`. The names for
+  `G` and `T` are in the market templates (see "Market and outcome names").

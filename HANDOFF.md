@@ -1,7 +1,7 @@
 # Handoff: 1xbet.et football endpoint discovery
 
-Status at 2026-12-15 evening. Branch: `claude/eloquent-meitner-sf9egu`, continued on
-`claude/peaceful-bohr-6z1fwb` (second account, sessions 2–5).
+Status at 2026-12-16. Branch: `claude/eloquent-meitner-sf9egu`, continued on
+`claude/peaceful-bohr-6z1fwb` (sessions 2–6).
 
 ## Goal
 
@@ -15,8 +15,9 @@ for Manchester City vs Bradford City, England League Cup, event 384802768.
   `docs/1xbet-football-endpoints.md`.
 - The required feed params come from the public site config:
   `partner=232`, `gr=658` (`/bff-api/config/group/get?groups=b.core,d.core&lang=en`).
-- `tools/football_feed.py`: CLI with `leagues` (207), `matches <leagueId>`, `live`
-  and `game <id> [--live] [--json]`. Every command was tested.
+- `tools/football_feed.py`: CLI with `leagues` (207), `matches <leagueId>`, `live`,
+  `game <id> [--live] [--json] [--timing] [--tab N] [--all] [--group G,G] [--short]`
+  and `names G ...`. Every command was tested.
 - Sample response: `samples/GetGameZip_384802768.json`.
 - Market codes mapped from odds patterns: 1X2 (G=1), double chance (8), correct
   score (136, `P` = home + away/1000), goal N scorer (20),
@@ -67,6 +68,18 @@ for Manchester City vs Bradford City, England League Cup, event 384802768.
   Corners sub-game. Coverage: 114 of 212 groups named and 8 probable, 86% of all
   outcomes; 48 of the 167 common groups are left. `game <id> --tab N` passes
   `marketType`.
+- Session 6 found the site's own names for every `G` and `T`. They are JSON market
+  templates under `/genfiles/betting-admin/market-templates/` (82 files, 5,063 groups
+  across all sports), loaded by the betting app whose entry script every page names in
+  its server state, even the JS-free page. All 258 groups seen in the samples have names;
+  they are listed in `docs/football-market-names.md`. The CLI ports the site's name
+  parser: `game <id> --all` prints every market with the site's names (tested live on
+  398932466: 198 groups), `--group` picks groups and `names G ...` prints templates.
+  Checking the doc against the names showed 12 earlier readings were wrong: 9, 49, 50,
+  73, 2740, 2866/2867, 3009, 3309/3311, 6681, 9322, 10161 and 11581. The doc now uses the
+  site's meanings and says which rows changed. 33 more goal markets were named from the
+  templates and checked against the odds (comebacks, leads, first goal & result, each
+  team's longest spell without a goal, and others). "Still unmapped" is gone.
 
 ## Not done
 
@@ -78,18 +91,18 @@ for Manchester City vs Bradford City, England League Cup, event 384802768.
 
 ## Next steps, in order
 
-1. The 48 common groups left in the doc's "Still unmapped" list don't fit any goal-based
-   reading tried so far (exact counts, margins, results and totals per half, goal
-   timing, lead time). Most sit in no market tab, so they may be cards, corners or
-   penalties, which the goal model can't price. 281/283 showed that main-game groups
-   can mix the result with corners; the Corners and Cards sub-games (fetched by their
-   `I`) give those events' odds. To name them, use the site: the
-   market-group names are in dictionary `v2_betting` but keyed by slug, not `G`, and the
-   `G`-to-slug mapping is in the betting-app JS. Get it from a HAR capture in the user's
-   browser (DevTools, Network, Preserve log, reload a match page, Save all as HAR),
-   or compare odds with the match page in that browser.
-2. Optional: live-update WebSocket and the 406 list methods, both via a HAR from
-   the user.
+Naming is done: every group in the samples has the site's name. What is left is optional.
+
+1. Live-update WebSocket and the 406 list methods, both via a HAR capture from the
+   user's browser (DevTools, Network, Preserve log, reload a match page, Save all as
+   HAR). The site serves a JS-free page to automated clients, so don't automate a
+   browser.
+2. Two names that the odds don't follow cleanly: 11's 2858 / 2859 ("HT-FT 1/2 X",
+   "HT-FT 2/1 X") and 3009, whose prices fit "2nd-half result & 2nd-half total" better
+   than its name. The site's betting rules may settle them.
+3. The 103 groups named only in `docs/football-market-names.md` are mostly cards,
+   corners, penalties and players. The Corners and Cards sub-games (fetched by their `I`) give those events'
+   odds, as 281/283 showed, if anyone wants them checked.
 
 The analysis scripts are not committed; the method is described in the doc.
 
@@ -97,8 +110,8 @@ The analysis scripts are not committed; the method is described in the doc.
 
 - Network access to `1xbet.et`. It is now allowed in the "mr-x1" cloud
   environment on both accounts. The CDN
-  `v3.traincdn.com` was also allowed, but nothing needs it: the dictionaries are
-  served from 1xbet.et.
+  `v3.traincdn.com` was also allowed, but nothing needs it: the dictionaries and
+  market templates are served from 1xbet.et.
 - GitHub access to `dawit652/mr-x1` and this branch.
 - Python 3, standard library only.
 
@@ -106,8 +119,7 @@ The analysis scripts are not committed; the method is described in the doc.
 
 - The user asked to keep working until the weekly limit reaches 98%, then hand over.
 - Last reading, on the first account (17:01 UTC): 7-day window 95% used (resets
-  2026-12-18 18:00 UTC). Sessions 2–4 ran on the second account and couldn't read
-  its usage.
+  2026-12-18 18:00 UTC). Sessions 2–6 couldn't read usage.
 
 ## Prompt to resume
 
