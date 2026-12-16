@@ -372,13 +372,16 @@ def event_minute(text, half):
     if not m:
         return None
     minute, extra = int(m[1]), int(m[2] or 0)
+    end = 45 if half == 0 else 90
+    if minute > end and not extra:            # "47'" in the first half: 45+2
+        minute, extra = end, minute - end
     return (min(max(minute, 1), 45) if half == 0 else min(max(minute, 46), 90)), extra
 
 
 def match_events(v):
-    """A finished match's goals, cards and lineups from the site's statistics feed, for
-    settle.Events; None when the match has no statistics id (the odds feed's SGI) or the
-    feed has no finished match with events for it. Home and away are told by the feed's
+    """A finished match's goals, cards, substitutions and lineups from the site's
+    statistics feed, for settle.Events; None when the match has no statistics id (the odds
+    feed's SGI) or the feed has no finished match with events for it. Home and away are told by the feed's
     team ids (the statistics' clId is the odds feed's O1I / O2I). Regular time only:
     events of periods 1 and 3 (the halves)."""
     if not v.get("SGI"):
@@ -396,17 +399,21 @@ def match_events(v):
     else:
         return None
     names = {p.get("id"): p.get("name") or "" for p in data.get("players") or []}
-    goals, cards, came_on, unknown = [], [], {0: set(), 1: set()}, set()
+    goals, cards, subs, came_on, unknown = [], [], [], {0: set(), 1: set()}, set()
     for period in e["periodEvent"]:
         for ev in period.get("events") or []:
             team, kind = side.get(ev.get("teamId")), ev.get("type")
             player, note = names.get(ev.get("player"), ""), (ev.get("note") or "").lower()
-            if kind == 2:
-                if team is not None:
-                    came_on[team].add(player)
-                continue
             half = {1: 0, 3: 1}.get(ev.get("periodType"))
             when = event_minute(ev.get("minute"), half) if half is not None else None
+            if kind == 2:                      # a substitution: player came on for assistants[0]
+                if team is not None:
+                    came_on[team].add(player)
+                    if when is not None:
+                        off = [names.get(a, "") for a in ev.get("assistants") or []]
+                        subs.append({"team": team, "half": half, "minute": when[0], "added": when[1],
+                                     "on": player, "off": off[0] if off else ""})
+                continue
             if team is None or when is None:
                 continue                       # extra time, penalties
             at = {"team": team, "half": half, "minute": when[0], "added": when[1], "player": player}
@@ -426,10 +433,12 @@ def match_events(v):
             for pl in grp.get("players") or [] if role else []:
                 name = names.get(pl.get("player"), "")
                 squads[team]["came on" if role == "bench" and name in came_on[team] else role].append(name)
+                if any(r.get("roleId") == 3 or r.get("text") == "Goalkeeper" for r in pl.get("roles") or []):
+                    squads[team].setdefault("goalkeepers", []).append(name)
     reds = [e.get("redCards1"), e.get("redCards2")]
     if t1 in side and side[t1] == 1:
         reds.reverse()
-    return {"goals": sorted(goals, key=order), "squads": squads,
+    return {"goals": sorted(goals, key=order), "squads": squads, "subs": sorted(subs, key=order),
             # an event type not read here may be a card: then the cards aren't known
             "cards": None if unknown else sorted(cards, key=order),
             "red_cards": reds if None not in reds else None}

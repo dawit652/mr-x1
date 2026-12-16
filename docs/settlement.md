@@ -122,17 +122,56 @@ Rules:
   - "Player stats (including extra time)" counts the goals of regular time and extra
     time, not the shoot-out.
   - Two-legged ties decided without extra time stay unsettled.
-- Players, when the match events are known:
-  - A player who sat on the bench all match is void.
-  - A player who came on as a substitute is settled in the groups named "... Including
-    Substitutions" (11142, 11143, 11296, 11566–11571, 11586, 11587, 11591). Elsewhere he
-    is left unsettled, because the site's rules decide whether a substitute counts.
+- Players, when the match events are known (the site's rules, below):
+  - A player who sat on the bench all match, or wasn't in the matchday squad, is void.
+  - A player who came on as a substitute is void in the starting-11 markets ("To Score
+    A Goal", first goal, over/under, "Player vs Team") and in every "Including
+    Substitutions" market. Elsewhere his bets stand.
+  - "Including Substitutions" counts the player and whoever replaced him.
   - A player not found in the lineups is left unsettled.
   - An own goal never counts for a player. "First (last) goalscorer" is left unsettled
     when that goal was an own goal.
   - Two-player outcomes ("A/B": either to score, either to score first, at least one to
     assist, to score or assist) settle when both played. Both on the bench is void; one
     of them is left unsettled.
+
+## The site's rules
+
+The site's betting rules are a 237-page PDF, from the rules page's "Download T&C" link:
+`https://1xbet.et/agreements-legacy-api/rulespdf`. Football is section 8.26.
+`settle.py` follows it wherever it says how a market settles:
+
+- **Players who didn't start** (general rule 13; football rules 24–27, 42, 66, 81):
+  - A player who didn't play at all is void everywhere.
+  - "To Score A Goal" (119 `T` 832), "To Score First Goal" (117), "Player Will Score
+    Over/Under" (737) and "Player vs Team" (3247, 3249): bets stand only for the
+    starting 11, so a substitute's are void.
+  - "() To Score A Goal At Any Time" (119 `T` 5869, 5870) and every player market the
+    rules don't name: a substitute's bets stand.
+  - "Including Substitutions" (11142–11144, 11296, 11566–11571, 11586–11591): void
+    unless the player started. Then the player and whoever replaced him count, down
+    the whole chain of substitutions. The rules' example: Gift Orban is replaced by
+    Prass and Prass scores, so "Orban To Score Including Substitutes" wins. A total
+    ("over 1.5 including substitutions") settles only when counting the players
+    together and apart gives the same answer.
+  - "Player To Score First Goal And ..." (765 scorecast, 3269–3273): void when the
+    player came on after the first goal, or put the first goal into his own net.
+  - Own goals never count as a player's goals.
+- **Brace and hat-trick** (160, 162, 1156, 1158; rule 29): exactly two and exactly
+  three goals. A hat-trick makes "A Player To Score Two Goals - Yes" lose.
+- **Clock intervals** ("from a:00 to b:59": 9346, 9380, 9381, 10036; rule 21): added
+  time comes after 44:59 and 89:59. A goal at 45+2 counts from 45:00 on, not in "40:00
+  to 44:59", and a goal at 90+3 is in no interval that ends at 89:59. Minute intervals
+  (goal from minute 31 to 45, first goal time, goal by minute N; rule 20) count added
+  time as minute 45 or 90.
+- **Durations** (10041–10043, 10204; rule 77): whole minutes of a 90-minute match,
+  added time left out. A goal in minute m leaves m − 1 minutes before it, then m′ − m − 1
+  up to a goal in minute m′, and 90 − m after the last goal. The rules' example: goals
+  at 11:01 and 15:59 leave 3 minutes between them. With the events, durations are exact.
+- **Without lineups** (no match events): a player bet the score decides is lost (or
+  won) only if the player played, or started where only the starting 11 count; else
+  it is void. Such bets stay unsettled, with that as the reason: "lose if the player
+  started, else void".
 
 ## How the result decides each market
 
@@ -143,7 +182,8 @@ are used when the match has a statistics id and its goals add up to the result:
 - every goal with its minute, scorer and assist, and own goals;
 - yellow cards with minute and player;
 - each team's red-card count;
-- the lineups: starters, substitutes who came on, and the unused bench.
+- the lineups: starters, substitutes who came on, and the unused bench;
+- substitutions: minute, the player who came on and the one he replaced.
 
 - **Result, totals, handicaps, team totals, odd/even, both teams to score, correct
   score, their combinations, half markets, HT-FT**: decided by the half scores.
@@ -163,15 +203,21 @@ are used when the match has a statistics id and its goals add up to the result:
     cards' minutes and order are exact, when their count matches the result's.
   - "Players' stats" and "First To Happen" settle on the match's goals, and "Player
     stats (including extra time)" on the score with extra time.
-- **Player markets** (outcomes with a `PL`: name, id, team):
+- **Player markets** (outcomes with a `PL`: name, id, team), with the site's rules for
+  substitutes (above):
   - With the events: goals, braces, hat-tricks, exact and over/under goals, first and
-    last goalscorer, scorer of a team's first or last goal, both halves, goals in a
-    minute window, scorecasts, scorer and result or total, assists, yellow cards over
-    or under, first card, sent off.
+    last goalscorer, scorer of a team's first or last goal, a goal in the 1st or 2nd
+    half or in both, goals in a minute window, scorecasts, scorer and result, score or
+    total, score and (or) assist, assists, goals plus assists, "player scores more than
+    the other team", yellow cards over or under, first card, sent off, and every
+    "Including Substitutions" market on goals and assists.
+  - A player in the odds but not in the matchday squad is void. That is known when the
+    squad is complete (11 starters and a bench) and every outfield player who played is
+    another of the odds' names, so he can't be one of them spelled differently.
   - Without them, a player's goals are at most his team's. So after 0:2 every home
-    player's "to score" loses. A player whose team didn't score first can't have scored
-    the first goal. "Player scores and his team wins" loses when the team doesn't win.
-    This assumes the player played; the rest stays unsettled.
+    player's "to score" loses, if he played. A player whose team didn't score first
+    can't have scored the first goal. "Player scores and his team wins" loses when the
+    team doesn't win. These wait for the lineups (see above).
 - **Match events**: own goal; a substitute scored; injury-time goal; goal number N was an
   own goal (and then no header, penalty or free kick); sending off, overall and by
   team; a card in the first 5 minutes; and the penalty-and-sending-off combinations
@@ -184,17 +230,16 @@ are used when the match has a statistics id and its goals add up to the result:
 - **Penalty markets** ("penalty awarded and scored", "team to take a penalty and win"):
   the events don't mark penalties, so these settle only when the score rules them out:
   a team that scored nothing, or didn't win.
-- **Durations** (a team's time in the lead, time level, a team's longest spell without
-  a goal: 10041–10043, 10204):
-  - With the events, they are worked out from the goal minutes.
-  - Two things can't be pinned down. A goal in minute m came after minute m−1 and by
-    minute m. And a spell running over a half's end gains its added time, taken as 0
-    to 15 minutes.
-  - So the time is a range, and the outcome settles only when the line lies outside it.
-    For example, a home goal at 23', an away goal at 50' and a home goal at 88' give the
-    home side 28 to 61 minutes in the lead. A line of 18.5 settles; 30.5 stays open.
+- **Durations** (a team's time in the lead, time level, a team's longest and shortest
+  spell without a goal: 10041–10043, 10204):
+  - With the events, they are exact: whole minutes of a 90-minute match (rule 77,
+    above). A home goal at 23', an away goal at 50' and a home goal at 88' give the
+    home side 26 + 2 = 28 minutes in the lead and 22 + 37 = 59 level.
   - Without the events, they settle only when nothing needs the minutes: a team that
     never led, a goalless match, a first goal after half-time.
+- **First To Happen: goal before substitution** (881 `T` 1023, 1024): from the events'
+  first goal and first substitution. A goalless match with substitutions in the
+  results is "substitution first".
 - **Accumulators** (2410 corners and cards, 2476 goals and cards, 2478 goals and corners,
   2484 result, corners and cards, 2486 goals, corners and cards):
   - They settle on the result's "Accumulator Outcomes" line, e.g. "Goals: 5 Corners: 8
@@ -277,31 +322,33 @@ to it.
 
 | | Settled | Unsettled |
 |---|---|---|
-| the results only | 84.3% | 279,691 |
-| with match events (made up from each match's own players: 23' home, 50' away, 67' home, two yellow cards, every listed player starting) | **96.9%** | 54,654 |
+| the results only | 81.4% | 332,856 |
+| with match events (made up from each match's own players: 23' home, 50' away, 67' home, two yellow cards, every listed player starting, no substitutions) | **97.2%** | 50,863 |
 
 With the events, the unsettled are:
 
 | Reason | Options |
 |---|---|
-| per-player statistics (shots, fouls, tackles, offsides) | 32,143 |
+| per-player statistics (shots, fouls, tackles, offsides, saves) | 29,045 |
 | corner minutes | 7,056 |
 | players the made-up lineups lack (players listed without a team) | 4,760 |
-| penalties, "first / last to happen", other events | 3,880 |
+| penalties, "first / last to happen", other events | 3,860 |
 | in-play markets | 2,248 |
-| header or from outside the box, how each goal was scored | 1,342 |
+| header or from outside the box, how each goal was scored | 1,433 |
 | the tie's outcome (other leg or penalties) | 1,065 |
-| durations too close to the line for whole minutes | 764 |
 | other (incl. lines the made-up result lacks: "Cards", accumulator, performance points) | 1,396 |
 
-Without events, the main gaps are player figures (147,656), goal minutes (62,150),
-match events (43,972) and goal order inside a half (14,078).
+Without events, the main gaps are player figures (146,915), goal minutes (62,097),
+player bets that wait for the lineups (53,745: lost or won if the player played, else
+void), match events (43,997) and goal order inside a half (14,077). Before the site's
+rules were read, results-only settlement called those player bets lost or won outright
+(84.3%).
 
 Every market group seen has a rule, or a reason why the results can't decide it.
 
 ## Checks
 
-- `tools/test_settle.py`: 35 tests, hand-worked:
+- `tools/test_settle.py`: 42 tests, hand-worked:
   - Manchester City 5:0 Bradford with corners and cards (about 100 outcomes), and its
     real accumulator and performance-points lines;
   - extra time, a cancelled match, goal order, goal minutes, goal intervals;
@@ -316,7 +363,12 @@ Every market group seen has a rule, or a reason why the results can't decide it.
     one with a cancelled match;
   - all goals at one end, digit in the score, VAR, first goal kick, goals in the same
     minutes of each half;
-  - finding a special's matches: by its list, by its count, and for a Statistics Round.
+  - finding a special's matches: by its list, by its count, and for a Statistics Round;
+  - the site's rules: a replacement's goal for "Including Substitutions", substitutes
+    in starting-11 markets, a scorecast player who came on after the first goal or
+    scored it into his own net, exact braces and hat-tricks, added time on the clock,
+    whole-minute durations (the rules' own examples), goal before substitution, and
+    players outside the matchday squad.
 - Multi-match specials: on past results, ten specials each add up exactly, half by
   half, from the league's first N matches after their kickoff: Copa del Rey (2–3 and
   15 December), League Cup (27–28 October), Premier League (13 December), and the
@@ -327,6 +379,16 @@ Every market group seen has a rule, or a reason why the results can't decide it.
     API gives 5:0 (2:0,3:0), with kickoff at 19:45 UTC, 15 minutes before the scheduled
     20:00. The 258 options settle as 52 win, 195 lose, 4 void and 7 unsettled, each
     checked by hand.
+  - Six matches with match events (Havadar–Naft Gachsaran 1:1, Persija–Madura 1:0,
+    Gamba Osaka–Kashiwa 1:0, Kashima–Machida 1:0, the J-League special of 2 matches
+    2:0, Lecce U20–Como U20 1:1), 11,115 options: 3,276 win, 6,372 lose, 1,163 void,
+    71 half-win, 71 half-lose, 162 unsettled (98.5% settled). The 162 are corner
+    minutes (82), shots figures the result lacks (56), in-play (10), penalties (8) and
+    other events (6). Checked by hand on Gamba Osaka: Hummet came on for Tono at 57' and
+    scored the only goal at 73'. His "At Any Time" wins, his first-goal and "Including
+    Substitutions" bets are void, and Tono's "Including Substitutions" wins. The
+    special's two matches were found from its list and add up to it. Kashima played at
+    09:45 UTC, 15 minutes before the scheduled 10:00.
   - 22 e-football matches (FC 26, Esoccer Volta), 1,582 options: 339 win, 1,161 lose,
     12 void, 20 half-win, 20 half-lose, 30 unsettled (98.1% settled). The 30 are "next
     goal" outcomes that need the order inside a half. Liverpool (Kray) 2:3 Atlético
@@ -376,8 +438,8 @@ Every market group seen has a rule, or a reason why the results can't decide it.
   otherwise `settle` says so and settles on the results alone.
 - Penalties are not marked in the events. Goal kinds (header, from outside the box) and
   per-player shots, fouls and tackles are not given at all.
-- Durations count whole minutes and allow up to 15 minutes of added time a half, so a
-  line close to the real time stays unsettled.
+- Player bets need the lineups: without match events a player who didn't play (or
+  didn't start, where that counts) can't be told apart, so such bets stay unsettled.
 - The results API lists e-football matches late or not at all: FC 26 Champions League A
   had results only up to its 02:28 UTC kickoffs hours later, and some Cuba matches
   none.

@@ -138,14 +138,27 @@ Session 7 widened it, at the user's request:
       Round" league's special covers a round of the league it is named after.
     - "All goals on one side of the field" (9929, 9930, 9972) is read as one end of
       the pitch (teams change ends at half time); the odds of 269 matches fit it.
-    - Coverage on all 2,293 snapshots with a made-up 2:1: 84.3% from the results
-      alone, 96.9% with match events. What's left needs per-player shots and fouls
-      (the site has no football endpoint for them), corner minutes, penalties, goal
-      kinds or in-play timing. Every market group seen has a rule or a reason.
-    - Checks: 35 hand-worked tests; real results (Man City 5:0 Bradford; 22
-      e-football matches, 98.1% settled, one checked option by option; ten
-      multi-match specials); the statistics feed's goals against the half scores of
-      seven matches; expected returns under each match's fitted goal model.
+    - **The site's rules** are a PDF behind the rules page's "Download T&C" link,
+      `/agreements-legacy-api/rulespdf` (football: section 8.26). Settlement follows
+      them. "To Score A Goal", first goal, a player's over/under and "Player vs Team"
+      stand only for the starting 11. "At Any Time" and the other player markets stand
+      for substitutes. "Including substitutes" needs the player to start and counts
+      whoever replaced him (the events now list substitutions). A scorecast is void
+      for a player who came on after the first goal. A brace or hat-trick is exactly
+      2 or 3 goals. Added time comes after 44:59 / 89:59 in "a:00 to b:59" intervals.
+      Durations are whole minutes of a 90-minute match, so they are now exact.
+      Without lineups a player bet is "lose if the player played, else void", left
+      unsettled.
+    - Coverage on all 2,293 snapshots with a made-up 2:1: 81.4% from the results
+      alone (53,745 player bets wait for the lineups), 97.2% with match events.
+      What's left needs per-player shots and fouls (the site has no football endpoint
+      for them), corner minutes, penalties, goal kinds or in-play timing. Every
+      market group seen has a rule or a reason.
+    - Checks: 42 hand-worked tests; real results (Man City 5:0 Bradford; 22
+      e-football matches, 98.1% settled; six matches with match events, 11,115
+      options, 98.5% settled; ten multi-match specials); the statistics feed's goals
+      against the half scores of seven matches; expected returns under each match's
+      fitted goal model.
     - Readings from the odds: HT-FT 2858/2859 is "half-time result, then full-time
       double chance"; "Win In Interval" (9936, 9126) counts goals a to b; "Team Wins"
       (101) includes extra time and penalties.
@@ -158,19 +171,18 @@ Session 7 widened it, at the user's request:
 - Penalties, goal kinds and per-player shots, fouls and tackles: neither the results
   nor the statistics feed's events give them, and the site's scripts call no football
   endpoint with per-player statistics. Red cards are known as counts only.
-- The site's betting rules page (`/en/information/rules`) is drawn by script; the
-  server sends no rule text, so the rules weren't read.
-- A player who came on as a substitute is left unsettled outside the "Including
-  Substitutions" markets: the site's betting rules decide that, and they weren't read.
+- Player bets on matches without match events (no `SGI`, e-football, small leagues)
+  wait for the lineups: a player who didn't play is void, and that isn't known.
+- Where the rules are silent the reading is the plain one: markets the rules don't
+  name follow the general rule (a substitute's bets stand).
 
 ## Next steps, in order
 
 All optional:
 
-1. Read the site's betting rules for substitutes, own goals in goalscorer markets and
-   void players. The rules page is drawn by script, and the `Polybet` endpoints belong
-   to a prediction product. The text may come from a CMS call in the page's script;
-   `/web-api/information/rulesmenu` is the only other rules path seen.
+1. Run `snapshot --all --skip-existing` again before matches kick off: it adds new
+   matches and writes the listing's `SGI` into kept snapshots, so `settle` can fetch
+   their events and settle player bets.
 2. Find the statistics feed's event types for penalties and red cards.
    `statisticfeed/api/v1/LineUps?gameId={SGI}` gives each player's events with the
    card's reason, `roles` (Goalkeeper) and the missing players; it could settle
@@ -179,7 +191,7 @@ All optional:
    Network, Preserve log, reload a match page, Save all as HAR). The site serves a
    JS-free page to automated clients, so don't automate a browser.
 4. 3009's prices fit "2nd-half result & 2nd-half total" better than its name; it is
-   settled by the name. The site's betting rules may settle it.
+   settled by the name. The rules PDF doesn't mention it.
 
 The analysis scripts are not committed; the method is described in the docs.
 

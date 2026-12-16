@@ -12,14 +12,16 @@ CITY = {"score": "5:0 (2:0,3:0)", "subGame": [{"title": "Corners", "score": "7:1
                                               {"title": "Yellow Cards", "score": "0:0 (0:0,0:0)"}]}
 
 
-def settle(item, g, t, p=0, pn="", tg="", group=None, goals=None, team=None):
-    """team: 1 or 2 for a player of the home or away team (the outcome's PL.T)."""
+def settle(item, g, t, p=0, pn="", tg="", group=None, goals=None, team=None, why=False):
+    """team: 1 or 2 for a player of the home or away team (the outcome's PL.T). why: give
+    (status, reason)."""
     r = S.Result(item, goals)
-    period, why = r.period_for(pn, tg)
-    x = S.Context(period, r.match, r.stats, r, group or {"E": []})
-    x.why_no_period = why
+    period, why_not = r.period_for(pn, tg)
+    x = S.Context(period, r.match, r.stats, r, {"G": g, "E": [], **(group or {})})
+    x.why_no_period = why_not
     x.pl = {"N": "A Player", "T": team} if team else None
-    return S.settle_outcome(g, t, p, x)[0]
+    out = S.settle_outcome(g, t, p, x)
+    return out if why else out[0]
 
 
 class Lines(unittest.TestCase):
@@ -230,35 +232,45 @@ class Others(unittest.TestCase):
         self.assertEqual(settle({"score": "1:1 (1:0,0:1)"}, 9, 2185), S.WIN)
 
     def test_players_are_ruled_out_by_their_team_goals(self):
+        # Without lineups a bet the score decides is lost (won) only if the player played,
+        # or started where the rules count only the starting 11; else it is void
         ps = "Players' stats"
         item = {"score": "2:1 (1:0,1:1)"}                   # home scored the first goal
-        self.assertEqual(settle(item, 117, 833, tg=ps, team=2), S.LOSE)      # away player first goal
+
+        def decided(status, need, *args, **kw):
+            got, why = settle(*args, tg=ps, why=True, **kw)
+            self.assertEqual(got, S.OPEN, why)
+            self.assertTrue(why.startswith(f"{status} if the player {need}, else void"), why)
+        decided(S.LOSE, "started", item, 117, 833, team=2)                  # away player first goal
         self.assertEqual(settle(item, 117, 833, tg=ps, team=1), S.OPEN)      # a home player may have
-        self.assertEqual(settle(item, 117, 4875, tg=ps, team=2), S.WIN)      # ... - No
+        decided(S.WIN, "started", item, 117, 4875, team=2)                  # ... - No
         self.assertEqual(settle(item, 118, 834, tg=ps, team=2), S.OPEN)      # last goal order unknown
         self.assertEqual(settle(item, 117, 2960, tg=ps), S.LOSE)             # No Goals
         self.assertEqual(settle(item, 3275, 4519, tg=ps, team=1), S.OPEN)    # scores and home wins
-        self.assertEqual(settle({"score": "1:2 (1:0,0:2)"}, 3275, 4519, tg=ps, team=1), S.LOSE)
-        self.assertEqual(settle(item, 1158, 856, tg=ps, team=1), S.LOSE)     # hat-trick: home scored 2
-        self.assertEqual(settle(item, 737, 1444, 1.5, tg=ps, team=2), S.LOSE)  # over 1.5: away scored 1
-        self.assertEqual(settle(item, 737, 1445, 1.5, tg=ps, team=2), S.WIN)
-        self.assertEqual(settle(item, 11085, 15468, 2, tg=ps, team=2), S.LOSE)  # exactly 2
-        self.assertEqual(settle(item, 765, 1505, 2.001, tg=ps, team=2), S.LOSE)  # first goal and 2-1
+        decided(S.LOSE, "played", {"score": "1:2 (1:0,0:2)"}, 3275, 4519, team=1)
+        decided(S.LOSE, "played", item, 1158, 856, team=1)                  # hat-trick: home scored 2
+        decided(S.LOSE, "started", item, 737, 1444, 1.5, team=2)            # over 1.5: away scored 1
+        decided(S.WIN, "started", item, 737, 1445, 1.5, team=2)
+        decided(S.LOSE, "played", item, 11085, 15468, 2, team=2)            # exactly 2
+        decided(S.LOSE, "played from before the first goal", item, 765, 1505, 2.001, team=2)
         self.assertEqual(settle(item, 765, 1505, 2.001, tg=ps, team=1), S.OPEN)
-        self.assertEqual(settle({"score": "2:0 (2:0,0:0)"}, 2466, 2869, tg=ps, team=1), S.LOSE)  # both halves
+        decided(S.LOSE, "played", {"score": "2:0 (2:0,0:0)"}, 2466, 2869, team=1)  # both halves
         self.assertEqual(settle(item, 162, 969, tg=ps), S.LOSE)             # nobody can have a hat-trick
         self.assertEqual(settle(item, 3357, 4650, 1.5, tg=ps, team=1), S.OPEN)  # shots: no figures
-        self.assertEqual(settle({"score": "0:0 (0:0,0:0)"}, 11142, 15619, tg=ps), S.LOSE)  # no team given
+        decided(S.LOSE, "started", {"score": "0:0 (0:0,0:0)"}, 11142, 15619)  # no team given
+        decided(S.LOSE, "played", {"score": "2:0 (1:0,1:0)"}, 3241, 4469, team=2)  # 1st half: away didn't
+        decided(S.LOSE, "started", item, 3249, 4480, team=2)               # away player: 1 goal, home 2
 
     def test_player_markets_with_extra_time(self):
         item = {"score": "1:0 (0:0,0:0,1:0)"}               # Zamora - Valladolid: 1:0 in extra time
-        self.assertEqual(settle(item, 11568, 16650, 0.5, tg="Players' stats", team=1), S.LOSE)
+        lost = "lose if the player started, else void"      # no lineups
+        self.assertTrue(settle(item, 11568, 16650, 0.5, tg="Players' stats", team=1, why=True)[1].startswith(lost))
         self.assertEqual(settle(item, 11568, 16650, 0.5, tg="Player stats (including extra time)", team=1),
                          S.OPEN)
         self.assertEqual(settle(item, 10534, 14029, 2.5), S.WIN)            # home through, under 2.5 in 90'
         pens = {"score": "1:0 (0:0,0:0,0:0,1:0)"}           # 0:0 after extra time, home won on penalties
-        self.assertEqual(settle(pens, 11568, 16650, 0.5, tg="Player stats (including extra time)", team=1),
-                         S.LOSE)                             # the shoot-out isn't a goal
+        self.assertTrue(settle(pens, 11568, 16650, 0.5, tg="Player stats (including extra time)", team=1,
+                               why=True)[1].startswith(lost))  # the shoot-out isn't a goal
         self.assertEqual(settle(pens, 10534, 14029, 2.5), S.WIN)
 
     def test_first_goalscorer_position_needs_a_goalless_match(self):
@@ -441,6 +453,9 @@ EVENTS = {
                    "came on": ["Edward Nketiah"], "bench": ["Dean Henderson"]},
                1: {"started": ["Bryan Mbeumo", "Harry Maguire"], "came on": ["Marcus Rashford"],
                    "bench": ["Karl Darlow"]}},
+    # Nketiah came on for Osorio at 60', Rashford for Mbeumo at 75'
+    "subs": [{"team": 0, "half": 1, "minute": 60, "added": 0, "on": "Edward Nketiah", "off": "Dario Osorio"},
+             {"team": 1, "half": 1, "minute": 75, "added": 0, "on": "Marcus Rashford", "off": "Bryan Mbeumo"}],
     "red_cards": [0, 0]}
 WITH_EVENTS = {"score": "2:1 (1:0,1:1)", "subGame": [{"title": "Yellow Cards", "score": "1:1 (1:0,0:1)"}]}
 
@@ -476,8 +491,14 @@ class MatchEvents(unittest.TestCase):
         self.assertEqual(with_events(119, 5870, name="Dean Henderson", team=1), S.VOID)
         self.assertEqual(with_events(3357, 4650, 1.5, name="Karl Darlow", team=2), S.VOID)     # shots, benched
         self.assertEqual(with_events(3357, 4650, 1.5, name="Bryan Mbeumo", team=2), S.OPEN)    # shots: no figures
-        self.assertEqual(with_events(11142, 15619, name="Edward Nketiah", team=1), S.LOSE)     # substitutes count
-        self.assertEqual(with_events(119, 5869, name="Edward Nketiah", team=1), S.OPEN)        # here: the rules'
+        # a substitute: "At Any Time" stands; "To Score A Goal", first goal, over/under and
+        # "Including substitutes" stand only for the starting 11 (rules 24-27, 81)
+        self.assertEqual(with_events(119, 5869, name="Edward Nketiah", team=1), S.LOSE)
+        self.assertEqual(with_events(119, 832, name="Edward Nketiah", team=1), S.VOID)
+        self.assertEqual(with_events(117, 833, name="Marcus Rashford", team=2), S.VOID)
+        self.assertEqual(with_events(737, 1445, 0.5, name="Marcus Rashford", team=2), S.VOID)
+        self.assertEqual(with_events(11142, 15619, name="Edward Nketiah", team=1), S.VOID)
+        self.assertEqual(with_events(2732, 3546, name="Edward Nketiah", team=1), S.WIN)       # no assist
         self.assertEqual(with_events(119, 5869, name="Somebody Else", team=1), S.OPEN)         # not in the lineups
 
     def test_cards_and_minutes(self):
@@ -508,23 +529,26 @@ class MatchEvents(unittest.TestCase):
         self.assertEqual(settle({"score": "1:0 (1:0,0:0)"}, 10103, 520), S.OPEN)   # no events: unknown
 
     def test_durations_from_goal_minutes(self):
-        # 0-23 level, 23-50 home ahead, 50-88 level, 88-90 home ahead: home leads 28 to 61
-        # minutes (whole minutes, up to 15 of added time a half), level 59 to 62
+        # Whole minutes of a 90-minute match (rule 77): goals in minutes 23, 50 and 88 leave
+        # 22 level, 26 home ahead (24th-49th), 37 level and 2 home ahead: home leads 28,
+        # level 59
+        self.assertEqual(S.gaps([12, 16]), [11, 3, 74])                    # the rule's 11:01 and 15:59
+        self.assertEqual(S.gaps([90]), [89, 0])                            # a goal in added time
         self.assertEqual(with_events(10041, 1029, 18.5, tg=""), S.WIN)    # home leads over 18.5
         self.assertEqual(with_events(10041, 1030, 18.5, tg=""), S.LOSE)
-        self.assertEqual(with_events(10041, 1029, 30.5, tg=""), S.OPEN)   # too close to tell
-        self.assertEqual(with_events(10041, 1029, 65.5, tg=""), S.LOSE)
+        self.assertEqual(with_events(10041, 1029, 27.5, tg=""), S.WIN)
+        self.assertEqual(with_events(10041, 1029, 28.5, tg=""), S.LOSE)
         self.assertEqual(with_events(10042, 1032, 0.5, tg=""), S.WIN)     # away never leads
-        self.assertEqual(with_events(10043, 1033, 38.5, tg=""), S.WIN)    # level over 38.5
-        self.assertEqual(with_events(10043, 1034, 65.5, tg=""), S.WIN)
-        self.assertEqual(with_events(10043, 1033, 60.5, tg=""), S.OPEN)
-        # home's longest spell without a goal: 23-88, 63 to 82 minutes; away's 0-50, 48 to 66
-        self.assertEqual(with_events(10204, 13109, 58.5, tg=""), S.LOSE)
-        self.assertEqual(with_events(10204, 13110, 58.5, tg=""), S.WIN)
-        self.assertEqual(with_events(10204, 13109, 85.5, tg=""), S.WIN)
-        self.assertEqual(with_events(10204, 13109, 73.5, tg=""), S.OPEN)
-        self.assertEqual(with_events(10204, 13113, 73.5, tg=""), S.WIN)
-        self.assertEqual(with_events(10204, 13113, 45.5, tg=""), S.LOSE)
+        self.assertEqual(with_events(10043, 1033, 58.5, tg=""), S.WIN)    # level over 58.5
+        self.assertEqual(with_events(10043, 1034, 59.5, tg=""), S.WIN)
+        # home's spells without a goal: 22, 64 (23-88), 2; away's 49, 40
+        self.assertEqual(with_events(10204, 13109, 63.5, tg=""), S.LOSE)
+        self.assertEqual(with_events(10204, 13110, 63.5, tg=""), S.WIN)
+        self.assertEqual(with_events(10204, 13109, 64.5, tg=""), S.WIN)
+        self.assertEqual(with_events(10204, 13111, 2.5, tg=""), S.WIN)    # shortest: 2
+        self.assertEqual(with_events(10204, 13113, 49.5, tg=""), S.WIN)
+        self.assertEqual(with_events(10204, 13113, 48.5, tg=""), S.LOSE)
+        self.assertEqual(with_events(10204, 13115, 39.5, tg=""), S.LOSE)  # away's shortest: 40
         self.assertEqual(settle(WITH_EVENTS, 10041, 1029, 18.5), S.OPEN)  # no events: no minutes
 
     def test_card_and_goal_markets_from_events(self):
@@ -558,9 +582,6 @@ class MatchEvents(unittest.TestCase):
         self.assertEqual(with_events(9224, 9686, name="Yeremy Pino/Karl Darlow"), S.OPEN)  # one didn't play
         self.assertEqual(with_events(9224, 9686, name="Dean Henderson/Karl Darlow"), S.VOID)
 
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class Specials(unittest.TestCase):
@@ -617,3 +638,130 @@ class Specials(unittest.TestCase):
         game = dict(self.game, L="England. League Cup. Statistics Round", LI=5)
         self.special.update(champId=5)
         self.check(game)
+
+
+def goal(team, half, minute, player, own=False, assists=(), added=0):
+    return {"team": team, "half": half, "minute": minute, "added": added, "player": player, "own": own,
+            "assists": list(assists)}
+
+
+def sub(team, minute, on, off):
+    return {"team": team, "half": 0 if minute <= 45 else 1, "minute": minute, "added": 0, "on": on, "off": off}
+
+
+# 3:1. Gakpo 20' (home), Away Striker 50', Ekitike 55' (assist Gakpo), Isak 80' (assist Salah);
+# Isak came on for Gakpo at 70', Away Sub for Away Striker at 85'
+ROUND = {
+    "goals": [goal(0, 0, 20, "Cody Gakpo"), goal(1, 1, 50, "Away Striker"),
+              goal(0, 1, 55, "Hugo Ekitike", assists=["Cody Gakpo"]),
+              goal(0, 1, 80, "Alexander Isak", assists=["Mohamed Salah"])],
+    "cards": [],
+    "squads": {0: {"started": ["Cody Gakpo", "Hugo Ekitike", "Mohamed Salah"], "came on": ["Alexander Isak"],
+                   "bench": ["Federico Chiesa"]},
+               1: {"started": ["Away Striker", "Away Defender"], "came on": ["Away Sub"], "bench": []}},
+    "subs": [sub(0, 70, "Alexander Isak", "Cody Gakpo"), sub(1, 85, "Away Sub", "Away Striker")],
+    "red_cards": [0, 0]}
+
+
+def on_events(events, score, g, t, p=0, name=None, team=None, tg="Players' stats", group=None):
+    r = S.Result({"score": score}, events=events)
+    period, why = r.period_for("", tg)
+    x = S.Context(period, r.match, r.stats, r, {"G": g, "E": [], **(group or {})})
+    x.why_no_period = why
+    x.pl = {"N": name, "T": team} if name else None
+    return S.settle_outcome(g, t, p, x)[0]
+
+
+class SiteRules(unittest.TestCase):
+    """The site's football rules (section 8.26 of its rules PDF)."""
+
+    def round(self, g, t, p=0, name=None, team=None, tg="Players' stats"):
+        return on_events(ROUND, "3:1 (1:0,2:1)", g, t, p, name, team, tg)
+
+    def test_including_substitutes_counts_the_replacements(self):       # rule 81
+        self.assertEqual(self.round(11142, 15619, name="Cody Gakpo", team=1), S.WIN)
+        self.assertEqual(self.round(11142, 15619, name="Mohamed Salah", team=1), S.LOSE)
+        self.assertEqual(self.round(11142, 15619, name="Alexander Isak", team=1), S.VOID)  # didn't start
+        self.assertEqual(self.round(11567, 16648, name="Cody Gakpo", team=1), S.WIN)       # Isak's last goal
+        self.assertEqual(self.round(11566, 16646, name="Hugo Ekitike", team=1), S.LOSE)
+        self.assertEqual(self.round(11568, 16650, 0.5, name="Cody Gakpo", team=1), S.WIN)
+        self.assertEqual(self.round(11568, 16650, 1.5, name="Cody Gakpo", team=1), S.OPEN)  # 1 + 1: adds up?
+        self.assertEqual(self.round(11143, 15621, name="Mohamed Salah", team=1), S.WIN)
+        self.assertEqual(self.round(11144, 15623, name="Away Defender", team=2), S.LOSE)
+        self.assertEqual(self.round(11570, 16656, name="Mohamed Salah", team=1), S.LOSE)  # no goal at all
+        self.assertEqual(self.round(119, 5869, name="Cody Gakpo", team=1), S.WIN)        # his own goal
+        self.assertEqual(self.round(119, 5869, name="Alexander Isak", team=1), S.WIN)    # substitutes stand
+        self.assertEqual(self.round(119, 832, name="Alexander Isak", team=1), S.VOID)    # starting 11 only
+
+    def test_first_goal_and_score(self):                                   # rule 42
+        self.assertEqual(self.round(765, 1505, 3.001, name="Cody Gakpo", team=1), S.WIN)
+        self.assertEqual(self.round(765, 1505, 3.001, name="Hugo Ekitike", team=1), S.LOSE)
+        self.assertEqual(self.round(765, 1505, 3.001, name="Alexander Isak", team=1), S.VOID)  # on at 70'
+        self.assertEqual(self.round(3269, 4513, name="Cody Gakpo", team=1), S.WIN)       # and home wins
+        own = {"goals": [goal(0, 0, 10, "Away Defender", own=True), goal(1, 1, 60, "Away Striker")],
+               "cards": [], "squads": ROUND["squads"], "subs": [], "red_cards": [0, 0]}
+        self.assertEqual(on_events(own, "1:1 (1:0,0:1)", 765, 1505, 1.001, "Away Defender", 2), S.VOID)
+        self.assertEqual(on_events(own, "1:1 (1:0,0:1)", 765, 1505, 1.001, "Away Striker", 2), S.LOSE)
+
+    def test_other_player_markets(self):
+        self.assertEqual(self.round(3241, 4469, name="Cody Gakpo", team=1), S.WIN)        # 1st half
+        self.assertEqual(self.round(3241, 4469, name="Hugo Ekitike", team=1), S.LOSE)
+        self.assertEqual(self.round(3243, 4472, name="Hugo Ekitike", team=1), S.WIN)      # 2nd half
+        self.assertEqual(self.round(8579, 8149, name="Cody Gakpo", team=1), S.WIN)        # scores and assists
+        self.assertEqual(self.round(10069, 12792, name="Mohamed Salah", team=1), S.WIN)   # scores or assists
+        self.assertEqual(self.round(3249, 4480, name="Away Striker", team=2), S.LOSE)     # 1 v home's 3
+        self.assertEqual(self.round(3249, 4480, name="Away Sub", team=2), S.VOID)         # starting 11 only
+        self.assertEqual(self.round(7041, 5677, 0.5, name="Mohamed Salah", team=1), S.WIN)
+        self.assertEqual(self.round(3201, 16680, 1.5, name="Cody Gakpo", team=1), S.WIN)  # goal + assist
+        self.assertEqual(self.round(3091, 1428, name="Hugo Ekitike", team=1), S.WIN)      # scores, home wins
+        self.assertEqual(self.round(3097, 3544, name="Away Striker", team=2), S.WIN)      # away lost: No wins
+
+    def test_goal_before_substitution(self):
+        self.assertEqual(self.round(881, 1023, tg="First To Happen"), S.WIN)     # 20' before 70'
+        self.assertEqual(self.round(881, 1024, tg="First To Happen"), S.LOSE)
+        self.assertEqual(self.round(881, 1012, tg="First To Happen"), S.OPEN)    # throw-ins: no figures
+        changes = {"score": "0:0 (0:0,0:0)", "subGame": [{"title": "Substitutions", "score": "3:2 (0:0,3:2)"}]}
+        self.assertEqual(settle(changes, 881, 1024, tg="First To Happen"), S.WIN)  # no goal: a change first
+
+    def test_brace_and_hat_trick_are_exact(self):                          # rule 29
+        hat = {"goals": [goal(0, 0, 10, "Hugo Ekitike"), goal(0, 0, 30, "Hugo Ekitike"),
+                         goal(0, 1, 70, "Hugo Ekitike")],
+               "cards": [], "squads": ROUND["squads"], "subs": [], "red_cards": [0, 0]}
+        on = lambda g, t, name=None: on_events(hat, "3:0 (2:0,1:0)", g, t, 0, name, 1 if name else None)  # noqa
+        self.assertEqual(on(160, 967), S.LOSE)                   # a hat-trick isn't a brace
+        self.assertEqual(on(160, 968), S.WIN)
+        self.assertEqual(on(162, 969), S.WIN)
+        self.assertEqual(on(1156, 855, "Hugo Ekitike"), S.LOSE)
+        self.assertEqual(on(1158, 856, "Hugo Ekitike"), S.WIN)
+
+    def test_added_time_on_the_clock(self):                                # rule 21
+        late = {"goals": [goal(0, 0, 45, "Hugo Ekitike", added=2)], "cards": [], "squads": ROUND["squads"],
+                "subs": [], "red_cards": [0, 0]}
+        on_time = {**late, "goals": [goal(0, 0, 45, "Hugo Ekitike")]}
+        self.assertEqual(on_events(late, "1:0 (1:0,0:0)", 9380, 13538, 50.4044, tg=""), S.LOSE)   # 40:00-44:59
+        self.assertEqual(on_events(on_time, "1:0 (1:0,0:0)", 9380, 13538, 50.4044, tg=""), S.WIN)
+        self.assertEqual(on_events(late, "1:0 (1:0,0:0)", 9380, 13538, 50.4559, tg=""), S.WIN)    # 45:00-59:59
+        self.assertEqual(on_events(late, "1:0 (1:0,0:0)", 10036, 2533, 40.044, tg=""), S.LOSE)
+        self.assertEqual(on_events(late, "1:0 (1:0,0:0)", 887, 2949, 31.045, tg=""), S.WIN)      # 31-45 minute
+        self.assertEqual(settle({"score": "1:0 (1:0,0:0)"}, 9380, 13538, 50.0044), S.OPEN)        # 0:00-44:59
+        self.assertEqual(settle({"score": "0:1 (0:0,0:1)"}, 9380, 13538, 50.0044), S.LOSE)
+
+    def test_players_outside_the_squad_are_void(self):
+        names = ["Alan Archer", "Ben Baker", "Carl Cooper", "Dan Draper", "Eli Fisher", "Finn Fowler",
+                 "Gus Glover", "Hal Hunter", "Ian Ingram", "Jon Joiner"]
+        squads = {0: {"started": names + ["Keeper One"], "came on": ["Home Sub"], "bench": ["Home Bench"],
+                      "goalkeepers": ["Keeper One"]},
+                  1: {"started": ["Away Striker"], "came on": [], "bench": []}}
+        events = {"goals": [], "cards": [], "squads": squads, "subs": [], "red_cards": [0, 0]}
+        ev = S.Events(events)
+        ev.listed[0] = set(names) | {"Home Sub", "Not Travelling"}
+        self.assertTrue(ev.absent(0, "Not Travelling"))           # every outfield player is someone else
+        self.assertFalse(ev.absent(0, "K. One"))                  # may be the goalkeeper, spelled differently
+        self.assertFalse(ev.absent(1, "Not Travelling"))          # an incomplete squad tells nothing
+        ev2 = S.Events(events)
+        ev2.listed[0] = set(names[:9]) | {"Home Sub", "Not Travelling"}
+        self.assertFalse(ev2.absent(0, "Not Travelling"))         # Jon Joiner may be him
+
+
+if __name__ == "__main__":
+    unittest.main()

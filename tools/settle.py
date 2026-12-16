@@ -33,6 +33,7 @@ import unicodedata
 WIN, LOSE, VOID, HALF_WIN, HALF_LOSE, OPEN = "win", "lose", "void", "half-win", "half-lose", "unsettled"
 SETTLED = (WIN, LOSE, VOID, HALF_WIN, HALF_LOSE)
 HALVES = [(1, 45), (46, 90)]
+CLOCK_END = {45: 46, 90: 91}   # added time on the clock: after 44:59 and 89:59
 NO_MINUTES = "needs goal minutes, which the results don't give"
 NO_ORDER = "needs the order of goals inside a half, which the results don't give"
 NO_EVENTS = "needs match events (scorers, penalties, cards, goal types) the results don't give"
@@ -86,10 +87,14 @@ class Period:
     cards, ...) of either. blocks are (home, away, first minute, last minute, half):
     one per half when only the half scores are known, one per goal when the minutes are."""
 
-    def __init__(self, label, blocks, halves=None):
+    def __init__(self, label, blocks, halves=None, clock=None):
         self.label, self.blocks, self.halves = label, blocks, halves
         self.h, self.a = sum(b[0] for b in blocks), sum(b[1] for b in blocks)
         self._paths = None
+        # Each block's minutes on the clock, for the "from a:00 to b:59" markets: the
+        # site counts a goal in added time after 44:59 or 89:59 (rule 8.26.21), so there
+        # added time is minute 46 or 91. A block that may hold added time reaches it.
+        self.clock = clock or [(s, CLOCK_END.get(e, e)) for _, _, s, e, _ in blocks]
 
     def __repr__(self):
         return f"Period({self.label!r}, {self.h}:{self.a}, halves={self.halves})"
@@ -105,17 +110,29 @@ class Period:
 
     @classmethod
     def from_goals(cls, label, goals):
-        """goals: (team, minute) in the order scored; team 0 home, 1 away; added time
-        counts as minute 45 or 90."""
-        blocks = [(1 - team, team, m, m, 0 if m <= 45 else 1) for team, m in goals]
+        """goals: (team, minute) or (team, minute, added) in the order scored; team 0
+        home, 1 away; added time counts as minute 45 or 90, and added says whether the
+        goal came in it (unknown when left out)."""
+        blocks = [(1 - g[0], g[0], g[1], g[1], 0 if g[1] <= 45 else 1) for g in goals]
+
+        def on_clock(g):
+            m = g[1]
+            if m not in CLOCK_END:
+                return m, m
+            if len(g) < 3:                     # in added time or not: either
+                return m, CLOCK_END[m]
+            return (CLOCK_END[m],) * 2 if g[2] else (m, m)
         halves = [(sum(b[0] for b in blocks if b[4] == i), sum(b[1] for b in blocks if b[4] == i)) for i in (0, 1)]
-        return cls(label, blocks, halves)
+        return cls(label, blocks, halves, [on_clock(g) for g in goals])
 
     def half(self, i):
         """The same figures for one half only."""
         if self.halves is None:
             return None
-        return Period(self.label, [b for b in self.blocks if b[4] == i] or [(0, 0, *HALVES[i], i)])
+        keep = [k for k, b in enumerate(self.blocks) if b[4] == i]
+        if not keep:
+            return Period(self.label, [(0, 0, *HALVES[i], i)])
+        return Period(self.label, [self.blocks[k] for k in keep], clock=[self.clock[k] for k in keep])
 
     def need_halves(self):
         return known(self.halves, "needs the score of each half")
@@ -177,10 +194,11 @@ class Period:
                 return s, e
         return None
 
-    def window(self, team, lo, hi):
-        """(fewest, most) goals of team (None: both) that can lie in minutes lo..hi."""
+    def window(self, team, lo, hi, clock=False):
+        """(fewest, most) goals of team (None: both) that can lie in minutes lo..hi; on
+        the clock (see self.clock) for the "from a:00 to b:59" markets."""
         least = most = 0
-        for h, a, s, e, _ in self.blocks:
+        for (h, a, *_), (s, e) in zip(self.blocks, self.clock if clock else ((b[2], b[3]) for b in self.blocks)):
             n = h if team == 0 else a if team == 1 else h + a
             if not n or hi < s or lo > e:
                 continue
@@ -208,15 +226,12 @@ class Period:
         return least, most
 
 
-ADDED_TIME = 15  # the most minutes a half's added time is taken to add, for the timing markets
-TOO_CLOSE = "too close to the line for whole goal minutes and unknown added time"
+TOO_CLOSE = "too close to the line for whole goal minutes"
 
 
-def spells(period):
-    """The match as spells between goals, (score, fewest minutes, most minutes), when
-    every goal's minute is known (from the match events); else None. A goal in minute m
-    came after m-1 and by m; a spell that runs over a half's end gains its added time,
-    0 to ADDED_TIME minutes. Only for the whole match."""
+def goal_minutes(period):
+    """[(minute, team)] of every goal in the order scored, when the match events give
+    them; else None. Only for the whole match."""
     if period.label != "match":
         return None
     goals = []
@@ -224,14 +239,35 @@ def spells(period):
         if h + a and first != last:
             return None
         goals += [(first, 0)] * h + [(first, 1)] * a
-    out, score, start = [], (0, 0), (0, 0)
-    for minute, team in goals + [(None, None)]:
-        end = (90, 90) if minute is None else (minute - 1, minute)
-        ends = sum(1 for half_end in (45, 90) if start[0] <= half_end <= end[1])
-        out.append((score, max(0, end[0] - start[1]), end[1] - start[0] + ADDED_TIME * ends))
+    return goals
+
+
+def gaps(minutes):
+    """The whole minutes between goals in minutes [m1, m2, ...] of a 90-minute match, as
+    the site counts them (rule 8.26.77): added time isn't counted, a goal in it is in
+    minute 45 or 90, and only completed minutes count. A goal in minute m (m-1:00 to
+    m-1:59) leaves m - 1 minutes before it, then m' - m - 1 up to the next goal in minute
+    m', and 90 - m after the last: goals at 11:01 and 15:59 leave 3 minutes between them."""
+    out, prev = [], None
+    for m in minutes:
+        out.append(m - 1 if prev is None else max(0, m - prev - 1))
+        prev = m
+    out.append(90 if prev is None else 90 - prev)
+    return out
+
+
+def spells(period):
+    """The match as spells between goals, (score, fewest minutes, most minutes), when
+    every goal's minute is known (from the match events); else None. The minutes are
+    whole minutes of a 90-minute match (see gaps), so fewest and most are the same."""
+    goals = goal_minutes(period)
+    if goals is None:
+        return None
+    out, score = [], (0, 0)
+    for (minute, team), length in zip(goals + [(None, None)], gaps([m for m, _ in goals])):
+        out.append((score, length, length))
         if minute is not None:
             score = (score[0] + 1, score[1]) if team == 0 else (score[0], score[1] + 1)
-            start = end
     return out
 
 
@@ -428,9 +464,9 @@ def last_in(x, team, lo, hi):
     return known(inside(x.s.last_range(team), lo, hi))
 
 
-def in_window(x, team, lo, hi, n=1):
-    """At least n goals of team (None: both) in minutes lo..hi."""
-    least, most = x.s.window(team, lo, hi)
+def in_window(x, team, lo, hi, n=1, clock=False):
+    """At least n goals of team (None: both) in minutes lo..hi (on the clock: see Period)."""
+    least, most = x.s.window(team, lo, hi, clock)
     if least >= n:
         return True
     if most < n:
@@ -565,40 +601,125 @@ def team_goals(x):
     return x.h + x.a if team is None else (x.h, x.a)[team]
 
 
-# Player groups whose bets stand when the player comes on as a substitute, as their
-# names say ("... Including Substitutions"). Elsewhere the site's rules decide that.
-WITH_SUBSTITUTES = {11142, 11143, 11296, 11566, 11567, 11568, 11570, 11571, 11586, 11587, 11591}
+# How the site's football rules (section 8.26 of its rules, /agreements-legacy-api/rulespdf)
+# treat a player who didn't start. A player who didn't play at all is void everywhere
+# (general rule 13). Then:
+# - "To Score A Goal", "To Score First Goal", "Player Will Score Over/Under" (rules 24, 25,
+#   27) and "Player vs Team" (66): bets stand only on the starting 11, a substitute's are void;
+STARTERS_ONLY = {(119, 832), (117, 833), (117, 4874), (117, 4875), (737, 1444), (737, 1445),
+                 (3247, 4478), (3247, 4479), (3249, 4480), (3249, 4481)}
+# - "Including substitutes" (rule 81): void unless the player started; the bet then counts
+#   him and whoever replaced him, down the whole chain of substitutions (chain_record);
+INCLUDING_SUBSTITUTES = {11142, 11143, 11144, 11296, 11566, 11567, 11568, 11570, 11571, 11586,
+                         11587, 11588, 11591}
+# - any other player bet stands once the player has played, as a substitute too ("To Score
+#   A Goal At Any Time", rule 26); a "Scorecast" (rule 42) is void when he came on after
+#   the first goal (first_goal_rules).
+
+
+def starters_only(x):
+    return (x.group.get("G"), getattr(x, "t", None)) in STARTERS_ONLY or x.group.get("G") in INCLUDING_SUBSTITUTES
 
 
 def who_played(x, team=None):
     """The outcome's players in the match events, [(team, name in the lineups)]: one, or
-    two for "A/B" outcomes; None when there are no events. The team is the outcome's PL.T
+    two for "A/B" outcomes; None when there are no events (then x.lineups_unknown says
+    what the bet needs: the player "started" or "played"). The team is the outcome's PL.T
     (or the market's), else whichever squad has the name. Void when they all sat on the
-    bench all match; unsettled when the lineups don't have one, when only some played, or
-    when one came on as a substitute in a market that doesn't say substitutes count."""
+    bench all match or weren't in the squad, or when the player came on as a substitute
+    in a market for the starting 11 only; unsettled when the lineups don't have one or
+    when only some of the players played."""
     ev = x.result.events if x.result else None
     if ev is None:
+        x.lineups_unknown = getattr(x, "lineups_unknown", None) or ("started" if starters_only(x) else "played")
         return None
     names = [n.strip() for n in (x.pl or {}).get("N", "").split("/") if n.strip()]
     if team is None and len(names) == 1:
         team = player_team(x)
     people = []
     for n in names:
-        found = [(t, *ev.find(t, n)) for t in ((team,) if team is not None else (0, 1))]
+        teams = (team,) if team is not None else (0, 1)
+        found = [(t, *ev.find(t, n)) for t in teams]
         found = [f for f in found if f[1]]
-        if len(found) != 1:
+        if len(found) == 1:
+            people.append(found[0])
+        elif not found and all(ev.absent(t, n) for t in teams):
+            people.append((teams[0], "absent", n))
+        else:
             raise Unsettled("the player isn't in the match's lineups (or his name is spelled differently)")
-        people.append(found[0])
     if not people:
         raise Unsettled("the outcome doesn't name its player")
     roles = {role for _, role, _ in people}
-    if roles == {"bench"}:
-        raise Void("the player didn't play" if len(people) == 1 else "the players didn't play")
-    if "bench" in roles:
+    if roles <= {"bench", "absent"}:
+        why = "wasn't in the squad" if roles == {"absent"} else "didn't play"
+        raise Void(f"the player {why}" if len(people) == 1 else f"the players {why}")
+    if roles & {"bench", "absent"}:
         raise Unsettled("one of the players didn't play: the site's rules decide")
-    if "came on" in roles and x.group.get("G") not in WITH_SUBSTITUTES:
-        raise Unsettled("the player came on as a substitute: the site's rules decide whether that counts")
+    if "came on" in roles and starters_only(x):
+        raise Void("the player came on as a substitute: this market stands only for the starting 11")
     return [(t, n) for t, _, n in people]
+
+
+def chain_record(x):
+    """An "Including substitutes" outcome (rule 8.26.81): (goals, goals assisted) of the
+    player, who must have started, and of every player who replaced him down the chain of
+    substitutions, in regular time, own goals aside; None when there are no events."""
+    people = who_played(x)
+    if people is None:
+        return None
+    if len(people) != 1:
+        raise Unsettled("an outcome on several players")
+    team, name = people[0]
+    names = set(x.result.events.chain(team, name))
+    goals = [g for g in x.result.events.goals if g["team"] == team and not g["own"]]
+    return [g for g in goals if g["player"] in names], [g for g in goals if names & set(g.get("assists") or [])]
+
+
+def chain_any(pick):
+    """Yes when pick((goals, assists)) of the chain isn't empty; without events, lost when
+    the player's team didn't score."""
+    def f(x, p):
+        rec = chain_record(x)
+        if rec is not None:
+            return bool(pick(rec))
+        if team_goals(x) == 0:
+            return False
+        raise Unsettled(NO_PLAYERS)
+    return f
+
+
+def chain_goal(x, last=False):
+    """The chain scored the match's first (last) goal."""
+    rec = chain_record(x)
+    if rec is None:
+        return player_goal(x, first=not last, last=last)
+    goals = x.result.events.goals
+    if not goals:
+        return False
+    g = goals[-1] if last else goals[0]
+    if g["own"]:
+        raise Unsettled("an own goal was that goal: the site's rules decide")
+    return any(g is mine for mine in rec[0])
+
+
+def chain_total(x, p):
+    """The chain's goals over P. When its players scored apart, the rules don't say
+    whether their goals add up: decided only when both readings agree."""
+    rec = chain_record(x)
+    if rec is None:
+        return player_total(True)(x, p)
+    together = line(len(rec[0]), p)
+    apart = line(max(collections.Counter(g["player"] for g in rec[0]).values(), default=0), p)
+    if together != apart:
+        raise Unsettled("the player and his replacement scored apart: the rules don't say whether that adds up")
+    return together
+
+
+def chain_goal_kind(x, p):
+    """A header, a goal from outside the box by the chain: lost when it didn't score."""
+    if not chain_any(lambda rec: rec[0])(x, p):
+        return False
+    raise Unsettled("needs the kind of each goal, which the match events don't give")
 
 
 def record_of(ev, team, name):
@@ -757,16 +878,20 @@ def first_card(x, p):
     return first["team"] == team and first["player"] == name
 
 
-def anyone_scores(n):
-    """Some player scored n goals or more (own goals aside)."""
+def anyone_scores(n, exactly=False):
+    """Some player scored n goals or more (own goals aside). exactly: a brace is exactly
+    two goals and a hat-trick exactly three (rule 8.26.29: "A Player To Score Two Goals -
+    Yes" loses once a hat-trick is scored), so a player who scored more makes it lose."""
     def f(x, p):
         if max(x.h, x.a) < n:
             return False
         ev = x.result.events if x.result else None
         if ev is None:
             raise Unsettled(NO_PLAYERS)
-        counts = collections.Counter((g["team"], g["player"]) for g in ev.goals if not g["own"])
-        return max(counts.values(), default=0) >= n
+        counts = collections.Counter((g["team"], g["player"]) for g in ev.goals if not g["own"]).values()
+        if exactly:
+            return n in counts and max(counts) == n
+        return max(counts, default=0) >= n
     return f
 
 
@@ -918,18 +1043,58 @@ def player_in_window(x, p):
     raise Unsettled(NO_PLAYERS)
 
 
+def first_goal_rules(x):
+    """Rule 8.26.42 ("Player To Score First Goal And ..."): void when the player came on
+    after the first goal, or put it into his own net."""
+    people = who_played(x)
+    if people is None:
+        x.lineups_unknown = "played from before the first goal"
+        return
+    ev = x.result.events
+    if not ev.goals:
+        return
+    (team, name), first = people[0], ev.goals[0]
+    if first["own"] and first["player"] == name and first["team"] != team:
+        raise Void("the player scored the first goal into his own net")
+    if ev.find(team, name)[0] == "came on":
+        on, goal = ev.came_on_at(team, name), (first["half"], first["minute"], first.get("added", 0))
+        if on[:2] == goal[:2]:
+            raise Unsettled("the player came on in the minute of the first goal")
+        if on > goal:
+            raise Void("the player came on after the first goal")
+
+
+def scored_first(x):
+    """The player scored the match's first goal; an own goal first is nobody's."""
+    rec = player_record(x)
+    if rec is None:
+        return player_goal(x)
+    goals = x.result.events.goals
+    return bool(goals) and not goals[0]["own"] and any(goals[0] is g for g in rec[0])
+
+
+def first_and(cond):
+    """The player scores the first goal and cond(x) (the match result)."""
+    def f(x, p):
+        first_goal_rules(x)
+        if TOTAL(x) == 0 or not cond(x):
+            return False
+        return scored_first(x)
+    return f
+
+
 def scorecast(x, p):
     """The player scores the first goal and the match ends P (h + a/1000)."""
-    player_record(x)
+    first_goal_rules(x)
     if (x.h, x.a) != score(p):
         return False
-    return player_goal(x)
+    return scored_first(x)
 
 
 def scorecast_other(x, p):
     """The player scores the first goal and the match ends in a score his scorecast list
     doesn't offer."""
-    player_record(x)
+    first_goal_rules(x)
     if TOTAL(x) == 0:
         return False
     me = (x.pl or {}).get("I")
@@ -939,7 +1104,66 @@ def scorecast_other(x, p):
         return False
     if x.result.events is None:
         raise Unsettled(NO_PLAYERS)
-    return player_goal(x)
+    return scored_first(x)
+
+
+def other_score(t):
+    """The match ends in a score the outcomes T of this player don't offer."""
+    def cond(x, p):
+        me = (x.pl or {}).get("I")
+        return (x.h, x.a) not in {score(o.get("P", 0)) for col in x.group.get("E", []) for o in col
+                                  if o["T"] == t and (o.get("PL") or {}).get("I") == me}
+    return cond
+
+
+def player_half_goal(half):
+    """The player scored in the half: lost when his team didn't."""
+    def f(x, p):
+        rec = player_record(x)
+        if rec is not None:
+            return any(g["half"] == half for g in rec[0])
+        team, h = player_team(x), x.s.need_halves()[half]
+        if (sum(h) if team is None else h[team]) == 0:
+            return False
+        raise Unsettled(NO_PLAYERS)
+    return f
+
+
+def player_goal_assist(both):
+    """The player scored and (or) assisted: a goal and an assist take two of his team's goals."""
+    def f(x, p):
+        rec = player_record(x)
+        if rec is not None:
+            return bool(rec[0]) and bool(rec[1]) if both else bool(rec[0]) or bool(rec[1])
+        if team_goals(x) < (2 if both else 1):
+            return False
+        raise Unsettled(NO_PLAYERS)
+    return f
+
+
+def player_count(what):
+    """The player's goals, assists or both over P: at most his team's goals."""
+    def f(x, p):
+        rec = player_record(x)
+        if rec is not None:
+            return line(sum(len(rec[i]) for i in what), p)
+        if team_goals(x) < p:
+            return False
+        raise Unsettled(NO_PLAYERS)
+    return f
+
+
+def player_beats_team(other):
+    """The player scores more goals than the other team ("Player vs Team", rule 8.26.66)."""
+    def f(x, p):
+        theirs = (x.h, x.a)[other]
+        rec = player_record(x)
+        if rec is not None:
+            return len(rec[0]) > theirs
+        if team_goals(x) <= theirs:
+            return False
+        raise Unsettled(NO_PLAYERS)
+    return f
 
 
 def through(team, cond, qualify=True):
@@ -1519,7 +1743,9 @@ RULES = {
     10041: {1029: lambda x, p: not x.never_leads(0, p), 1030: lambda x, p: x.never_leads(0, p)},
     10042: {1031: lambda x, p: not x.never_leads(1, p), 1032: lambda x, p: x.never_leads(1, p)},
     10043: {1033: lambda x, p: x.level_long(p), 1034: lambda x, p: not x.level_long(p)},
-    10204: {13109: lambda x, p: x.spell_under(0, p), 13113: lambda x, p: x.spell_under(1, p)},
+    10204: {13109: lambda x, p: x.spell_under(0, p), 13113: lambda x, p: x.spell_under(1, p),
+            13111: lambda x, p: x.spell_under(0, p, longest=False),
+            13115: lambda x, p: x.spell_under(1, p, longest=False)},
     # ---- statistics from the result (corners, yellow cards) inside goal markets
     281: {1133: lambda x, p: x.h == x.a and over(stat(x, "corners").count(None), p),
           1131: lambda x, p: x.h == x.a and under(stat(x, "corners").count(None), p)},
@@ -1567,11 +1793,11 @@ RULES = {
     119: {832: lambda x, p: player_scores(x), 5869: lambda x, p: player_scores(x)},
     220: {1041: zero_goals(TOTAL, True)},
     2659: {4464: zero_goals(TOTAL, True)},
-    11142: {15619: lambda x, p: player_scores(x)},
-    11566: {16646: lambda x, p: player_goal(x)},
-    11567: {16648: lambda x, p: player_goal(x, first=False, last=True)},
-    11570: {16656: player_goal_kind},
-    11571: {16658: player_goal_kind},
+    11142: {15619: chain_any(lambda rec: rec[0])},
+    11566: {16646: lambda x, p: chain_goal(x)},
+    11567: {16648: lambda x, p: chain_goal(x, last=True)},
+    11570: {16656: chain_goal_kind},
+    11571: {16658: chain_goal_kind},
     # ---- cups: "to qualify and ..." (qualifier(): known when extra time decided it)
     10535: {14035: through(0, lambda x, p: over(min(x.h, x.a), p)),
             14037: through(1, lambda x, p: over(min(x.h, x.a), p))},
@@ -1616,8 +1842,8 @@ RULES = {
     33: {979: lambda x, p: first_in(x, None, *span(p)), 1882: lambda x, p: first_in(x, None, *span(p)),
          1884: lambda x, p: first_in(x, None, int(p), 90),
          1858: lambda x, p: first_team(x) == 0, 1859: lambda x, p: first_team(x) == 1, 4415: lambda x, p: TOTAL(x) == 0},
-    10036: {2533: lambda x, p: in_window(x, 0, *clock_window(p)),
-            2535: lambda x, p: in_window(x, 1, *clock_window(p))},
+    10036: {2533: lambda x, p: in_window(x, 0, *clock_window(p), clock=True),
+            2535: lambda x, p: in_window(x, 1, *clock_window(p), clock=True)},
     # "Win In Interval": who scores more of goals a..b (P = a + b/1000); the odds of
     # "Neither" and "not completed" match the under 2.5 / 3.5 goals of the same match
     9936: {12162: lambda x, p: interval_winner(x, p) == 0, 12163: lambda x, p: interval_winner(x, p) == 1,
@@ -1649,8 +1875,8 @@ RULES = {
     3287: {4531: player_and(lambda x, p: x.h > x.a and btts(x))},
     3289: {4532: player_and(lambda x, p: x.h < x.a and btts(x))},
     737: {1444: player_total(True), 1445: player_total(False)},
-    1156: {855: lambda x, p: player_scores(x, 2)},
-    1158: {856: lambda x, p: player_scores(x, 3)},
+    1156: {855: lambda x, p: player_exactly(x, 2)},                 # exactly two (rule 29)
+    1158: {856: lambda x, p: player_exactly(x, 3)},
     11085: {15468: player_exactly},
     2466: {2869: player_both_halves, 4474: player_both_halves},
     2487: {2267: player_in_window},
@@ -1659,7 +1885,8 @@ RULES = {
     11049: {15382: player_and(lambda x, p: x.h > x.a), 15383: player_and(lambda x, p: x.h < x.a),
             15384: player_and(lambda x, p: x.h == x.a)},
     2732: {3545: player_assists, 5591: player_assists},
-    11143: {15621: player_assists},
+    11143: {15621: chain_any(lambda rec: rec[1])},
+    11144: {15623: chain_any(lambda rec: rec[0] or rec[1])},
     3201: {4365: player_yellow_cards(True), 4366: player_yellow_cards(False)},
     6887: {5457: player_sent_off, 10116: no_sending_off},
     3349: {4640: first_card},
@@ -1675,10 +1902,10 @@ RULES = {
     # position of the first goalscorer: every Yes loses, every No wins, when nobody scores
     8103: {t: zero_goals(TOTAL, t in (7177, 7179, 7181, 7183, 7185, 7187, 8486))
            for t in (*range(7177, 7189), 8486, 8487)},
-    11568: {16650: player_total(True)},
+    11568: {16650: chain_total},
     # a brace or hat-trick by anyone needs a team to score that many
-    160: {967: anyone_scores(2), 968: NO(anyone_scores(2))},
-    162: {969: anyone_scores(3), 970: NO(anyone_scores(3))},
+    160: {967: anyone_scores(2, exactly=True), 968: NO(anyone_scores(2, exactly=True))},
+    162: {969: anyone_scores(3, exactly=True), 970: NO(anyone_scores(3, exactly=True))},
     104: {2488: lambda x, p: TOTAL(x) < p, 822: nth_goal_kind(True),
           **{t: nth_goal_kind(False) for t in (818, 819, 820, 821)}},
     9894: {12024: lambda x, p: False if TOTAL(x) < p else known(None, NO_EVENTS),
@@ -1756,7 +1983,53 @@ RULES.update({
     10556: {14125: through(0, lambda x, p: not x.h > x.a), 14127: through(1, lambda x, p: not x.a > x.h)},
 })
 
+def goal_before_substitution(x, p):
+    """First To Happen: the first goal came before the first substitution (a substitution
+    in minute 46 is a half-time one, rule 8.26.15)."""
+    ev = x.result.events if x.result else None
+    if ev is None or ev.subs is None:
+        changes = x.stats.get("substitutions")
+        if TOTAL(x) == 0 and changes is not None and changes.h + changes.a > 0:
+            return False
+        raise Unsettled(NO_EVENTS)
+    goal = next(((g["half"], g["minute"], g.get("added", 0)) for g in ev.goals), None)
+    change = next(((c["half"], c["minute"], c.get("added", 0)) for c in ev.subs), None)
+    if goal is None or change is None:
+        if goal is None and change is None:
+            raise Unsettled("no goal and no substitution: the site's rules decide")
+        return change is None
+    if goal[:2] == change[:2]:
+        raise Unsettled("a goal and a substitution in the same minute")
+    return goal < change
+
+
+RULES[881] = {1023: goal_before_substitution, 1024: NO(goal_before_substitution)}
+
+# More player markets, by the site's rules (8.26: own goals aside, see who_played for
+# substitutes)
+RULES.update({
+    3241: {4469: player_half_goal(0)}, 3243: {4472: player_half_goal(1)},
+    8579: {8149: player_goal_assist(True)}, 10069: {12792: player_goal_assist(False)},
+    3091: {1428: player_and(lambda x, p: x.h > x.a)}, 3093: {1432: player_and(lambda x, p: x.h < x.a)},
+    3095: {3541: player_and(lambda x, p: x.h >= x.a)}, 3097: {3543: player_and(lambda x, p: x.h <= x.a)},
+    3279: {4523: player_and(lambda x, p: x.h == x.a)},
+    2728: {3539: player_and(lambda x, p: (x.h, x.a) == score(p)), 12176: player_and(other_score(3539))},
+    3269: {4513: first_and(lambda x: x.h > x.a)}, 3271: {4515: first_and(lambda x: x.h < x.a)},
+    3273: {4517: first_and(lambda x: x.h == x.a)},
+    7041: {5677: player_count((1,))},
+    3247: {4478: player_beats_team(1)}, 3249: {4480: player_beats_team(0)},
+    3245: {4476: player_goal_kind}, 2496: {2989: player_goal_kind, 3549: player_goal_kind},
+    3259: {4490: player_goal_kind}, 2734: {3547: player_goal_kind},
+    8601: {8202: player_goal_kind}, 8603: {8204: player_goal_kind},
+})
+RULES[3201][16680] = player_count((0, 1))
+
 NO_SIDES = {
+    3241: {4470: 4469}, 3243: {4473: 4472}, 8579: {8150: 8149}, 10069: {12793: 12792},
+    3091: {1429: 1428}, 3093: {1433: 1432}, 3095: {3542: 3541}, 3097: {3544: 3543},
+    3247: {4479: 4478}, 3249: {4481: 4480}, 3245: {4477: 4476}, 2496: {3550: 3549},
+    3259: {4491: 4490}, 2734: {3548: 3547}, 8601: {8203: 8202}, 8603: {8205: 8204},
+    11144: {15624: 15623},
     2663: {206: 196, 207: 197, 208: 198, 209: 199}, 2665: {211: 191, 212: 192, 213: 193, 214: 194},
     2667: {202: 201, 204: 203}, 2444: {3524: 3523, 3526: 3525}, 858: {1821: 1820, 1823: 1822},
     854: {1813: 1812, 1815: 1814}, 2668: {1635: 1558, 1636: 1559},
@@ -1782,7 +2055,7 @@ NO_SIDES = {
     7881: {6857: 6856, 6859: 6858}, 9107: {9251: 9250}, 887: {2950: 2949},
     10049: {2558: 2557}, 10050: {2560: 2559}, 10051: {2562: 2561}, 10052: {2564: 2563},
     2884: {815: 814}, 2886: {817: 816}, 96: {813: 812}, 763: {1504: 1503}, 9346: {13547: 13546},
-    10204: {13110: 13109, 13114: 13113}, 281: {1134: 1133, 1132: 1131},
+    10204: {13110: 13109, 13114: 13113, 13112: 13111, 13116: 13115}, 281: {1134: 1133, 1132: 1131},
     283: {1138: 1137, 1136: 1135, 1142: 1141, 1140: 1139},
     9418: {10285: 10284, 10287: 10286, 10289: 10288, 10291: 10290, 10293: 10292, 10295: 10294,
            10297: 10296, 10299: 10298, 10301: 10300, 10303: 10302, 10305: 10304, 10307: 10306},
@@ -1886,7 +2159,7 @@ class Context:
     def clock(self, team, p, over):
         """Team (None: both) goals from a:00 to b:59 over/under L."""
         L, lo, hi = line_by_clock(p)
-        least, most = self.s.window(team, lo, hi)
+        least, most = self.s.window(team, lo, hi, clock=True)
         outcomes = {line(n if over else -n, L if over else -L) for n in range(least, most + 1)}
         if len(outcomes) != 1:
             raise Unsettled(NO_MINUTES)
@@ -1952,21 +2225,18 @@ class Context:
         level = [(least, most) for (h, a), least, most in sp if h == a]
         return not time_under(sum(t[0] for t in level), sum(t[1] for t in level), p)
 
-    def spell_under(self, team, p):
-        """Longest spell without a goal of team under p minutes: 90 when it never scores;
-        else from the goal minutes, when the match events give them."""
+    def spell_under(self, team, p, longest=True):
+        """The team's longest (shortest) time without a goal under p minutes: 90 when it
+        never scores; else from its goal minutes, when the match events give them (see
+        gaps)."""
         if self.s.count(team) == 0:
             return over(p, 90)
-        sp = spells(self.s)
-        if sp is None:
+        goals = goal_minutes(self.s)
+        if goals is None:
             raise Unsettled(NO_MINUTES)
-        gaps, least, most = [], 0, 0           # spells joined between the team's goals
-        for i, ((h, a), lo, hi) in enumerate(sp):
-            least, most = least + lo, most + hi
-            if i + 1 == len(sp) or sp[i + 1][0][team] > (h, a)[team]:
-                gaps.append((least, most))
-                least = most = 0
-        return time_under(max(g[0] for g in gaps), max(g[1] for g in gaps), p)
+        spans = gaps([m for m, t in goals if t == team])
+        n = max(spans) if longest else min(spans)
+        return time_under(n, n, p)
 
     def product(self, team):
         """Multi corner: the 1st half's count times the 2nd half's."""
@@ -2000,10 +2270,11 @@ class Context:
 
 def settle_outcome(g, t, p, x):
     """(status, reason) for outcome T of group G with line P."""
-    if g in NOT_SETTLEABLE:
-        return OPEN, NOT_SETTLEABLE[g]
+    x.t, x.lineups_unknown = t, None
     rules = RULES.get(g)
     rule = rules.get(t) if rules else None
+    if rule is None and g in NOT_SETTLEABLE:
+        return OPEN, NOT_SETTLEABLE[g]
     if rule is None and x.pl:
         if x.result and x.result.events is not None:
             try:
@@ -2031,9 +2302,11 @@ def settle_outcome(g, t, p, x):
         return OPEN, why
     except Void as e:
         return VOID, str(e)
-    if isinstance(r, bool):
-        return (WIN if r else LOSE), ""
-    return r, ""
+    status = (WIN if r else LOSE) if isinstance(r, bool) else r
+    if x.lineups_unknown:   # a player bet without lineups: void if he didn't play (start)
+        who = "players" if "/" in (x.pl or {}).get("N", "") else "player"
+        return OPEN, f"{status} if the {who} {x.lineups_unknown}, else void: needs the lineups (match events)"
+    return status, ""
 
 
 MATCH_LABELS = {"match", "1st half", "2nd half", "match with extra time"}
@@ -2058,13 +2331,23 @@ def name_words(name):
     return {w for w in re.split(r"[^a-z]+", plain.lower()) if w}
 
 
+def alike(a, b):
+    """Two spellings that could be one player: a shared word, or a word that starts
+    another ("Juanpe", "Juan Pedro Jimenez Melero")."""
+    wa, wb = name_words(a), name_words(b)
+    return bool(wa & wb) or any(x.startswith(y) or y.startswith(x)
+                                for x in wa for y in wb if len(x) >= 3 and len(y) >= 3)
+
+
 class Events:
     """A match's goals, cards and lineups from the site's statistics feed (football_feed's
     match_events), regular time only:
         goals:     [{team: 0 home | 1 away, half: 0 | 1, minute, player, own, assists}], in order;
                    an own goal counts for the team it helped, its player is the other team's
         cards:     [{team, half, minute, player, red}], in order (None: not known)
-        squads:    {0 and 1: {"started": [names], "came on": [names], "bench": [names]}}
+        squads:    {0 and 1: {"started": [names], "came on": [names], "bench": [names],
+                              "goalkeepers": [names]}}
+        subs:      [{team, half, minute, added, on, off}], in order (None: not known)
         red_cards: [home, away] for the match (None: not known)
     minute counts added time as 45 or 90."""
 
@@ -2073,6 +2356,28 @@ class Events:
         self.cards = data.get("cards")
         self.squads = {int(k): v for k, v in (data.get("squads") or {}).items()}
         self.red_cards = data.get("red_cards")
+        self.subs = data.get("subs")
+        self.listed = {0: set(), 1: set()}   # the odds feed's players of each team (settle_snapshot)
+        self._left = {}
+
+    def chain(self, team, name):
+        """The player and whoever replaced him, then whoever replaced them, in order."""
+        if self.subs is None:
+            raise Unsettled("needs the substitutions, which these match events don't list")
+        out = [name]
+        for s in self.subs:
+            if s["team"] == team and s["off"] == out[-1]:
+                out.append(s["on"])
+        return out
+
+    def came_on_at(self, team, name):
+        """(half, minute, added) when a substitute came on."""
+        if self.subs is None:
+            raise Unsettled("needs the substitutions, which these match events don't list")
+        for s in self.subs:
+            if s["team"] == team and s["on"] == name:
+                return s["half"], s["minute"], s.get("added", 0)
+        raise Unsettled("the substitution that brought the player on isn't listed")
 
     def find(self, team, name):
         """(role, name in the lineups) for a player as the odds feed spells him: role is
@@ -2094,6 +2399,29 @@ class Events:
                     if last in name_words(n) and any(w[0] == first[0] for w in name_words(n) - {last})]
         return fits[0] if len(fits) == 1 else (None, None)
 
+    def absent(self, team, name):
+        """The player wasn't in the team's matchday squad. Known when the squad is whole (11
+        starters and a bench) and every outfield player who played is another of the odds
+        feed's names, so the player can't be one of them spelled differently; the
+        goalkeepers left over (the odds feed rarely lists them) mustn't look like him."""
+        if team not in self._left:
+            self._left[team] = self._unmatched(team)
+        left = self._left[team]
+        return left is not None and not any(alike(name, p) for p in left)
+
+    def _unmatched(self, team):
+        """The goalkeepers who played and aren't among the odds feed's names, when every
+        other player who played is; else None."""
+        squad = self.squads.get(team) or {}
+        started, came_on = squad.get("started") or [], squad.get("came on") or []
+        if len(started) != 11 or not (came_on or squad.get("bench")) or not self.listed.get(team):
+            return None
+        matched = {self.find(team, n)[1] for n in self.listed[team]} - {None}
+        left = [p for p in started + came_on if p not in matched]
+        if any(p not in (squad.get("goalkeepers") or []) for p in left):
+            return None
+        return left
+
 
 class Result:
     """A results item: the match, its statistics, and its status. goals, when known, are
@@ -2107,7 +2435,8 @@ class Result:
         self.members_why = item.get("members_why") or ""
         self.events = Events(events) if events is not None else None
         if goals is None and self.events is not None:
-            goals = [(g["team"], g["minute"]) for g in self.events.goals]
+            goals = [(g["team"], g["minute"]) + ((bool(g["added"]),) if "added" in g else ())
+                     for g in self.events.goals]
         self.status = item.get("status") or ""
         parsed = parse_score(item.get("score"))
         self.total, self.periods = parsed if parsed else (None, None)
@@ -2290,6 +2619,12 @@ def settle_snapshot(snap, item, goals=None, events=None):
     item; goals, when known, are (team, minute) in the order scored, and events the match
     events (see Events)."""
     result = Result(item, goals, events)
+    if result.events is not None:   # the odds feed's players, for telling who wasn't in a squad
+        for v in [snap["game"]] + snap.get("subgames", []):
+            for o in (o for g in v.get("GE", []) for col in g.get("E", []) for o in col):
+                pl = o.get("PL") or {}
+                if pl.get("T") in (1, 2):
+                    result.events.listed[pl["T"] - 1].update(n.strip() for n in (pl.get("N") or "").split("/") if n.strip())
     problem = result.problem()
     if problem and not result.cancelled():
         return {"result": result.text, "problem": problem, "rows": []}

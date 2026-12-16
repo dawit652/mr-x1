@@ -210,7 +210,10 @@ GET /service-api/statisticfeed/api/v1/Game?id={SGI}&lng=en&ref=232
     | 3 | yellow card (note "Yellow card - Foul", ...) | the player's team | none |
     | 2 | substitution | the team | `player` came on, `assistants` went off |
 
-    Other types (red card, penalty) did not appear in the matches read.
+    Other types (red card, penalty) did not appear in the matches read. `settle` uses
+    the substitutions for "Including substitutes" (the replacement chain), for a
+    scorecast player who came on after the first goal, and for "goal before
+    substitution". A substitution in minute 46 is a half-time one (rule 8.26.15).
   - `lineUps`: per team, type 1 "Lineup" (the starting eleven), type 2 "Substitutions"
     (the bench) and type 3 "Coach".
   - `redCards1`/`redCards2`, `yellowCards1`/`yellowCards2`, `corners1`/`corners2`.
@@ -243,6 +246,20 @@ GET /service-api/statisticfeed/api/v1/LineUps?gameId={SGI}&lng=en&ref=232
   - `missing` lists the players out, with `reasonText` ("Knee injury (ACL)",
     "Hamstring injury").
 - It gives no per-player shots, fouls or tackles (Crystal Palace–Manchester United).
+
+### Betting rules: `agreements-legacy-api/rulespdf` (verified 2026-12-16)
+
+```
+GET /agreements-legacy-api/rulespdf
+```
+
+- The rules page (`/en/information/rules`) is drawn by script, but its "Download T&C"
+  button links here: the whole rules as a PDF (237 pages, 826 KB). `pdftotext -layout`
+  reads it. Football is section 8.26 (85 rules); general rules are sections 1–7.
+- `settle.py` follows what the rules settle (see [settlement.md](settlement.md), "The
+  site's rules"): which player markets stand for the starting 11 only, what "Including
+  substitutes" counts, exact braces and hat-tricks, added time in clock intervals,
+  whole-minute durations, and what counts as a card.
 
 ### Kickoff times
 
