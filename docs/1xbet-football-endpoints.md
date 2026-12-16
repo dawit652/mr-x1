@@ -140,7 +140,11 @@ curl -s --compressed 'https://1xbet.et/service-api/result/web/api/v3/games?champ
   - "Duel between Players (Goals)": each player's goals and who didn't start, e.g. "0 -
     Ayyoub Bouaddi 0 - Will Swan Player not in the starting lineup : Elliot Anderson".
     The pre-match feed lists these sub-games with no options.
-  - "Quick events": a score, its meaning unknown.
+  - "Quick events": the regular-time score, also after extra time (Liverpool–Chelsea,
+    won on penalties: 1:1 (1:1,0:0)).
+  - Seen once each: "Expected goals" "2.10:1.82 (1.04:0.83, 1.06:0.99)", "Dribbling",
+    "Aerial battles", "Interceptions", and "Passes" as text ("Team 1: Short , Medium ,
+    Long , Total 79 ...").
 - Coverage checked:
   - normal leagues;
   - "Alternative Matches" leagues, under their own `champId`;
@@ -148,6 +152,33 @@ curl -s --compressed 'https://1xbet.et/service-api/result/web/api/v3/games?champ
   - e-football (FC 26 eSports Battle: 82 matches in two days in one league), with
     halves, about 25 minutes after kickoff;
   - virtual leagues (Virtual eComp).
+
+### Multi-match specials (verified 2026-12-16)
+
+- A league's round, day or kickoff time also comes as one game, "Home" vs "Away"
+  (`O1I` 142205, `O2I` 142207), or "Home (Special bets)" vs "Away (Special bets)"
+  (552873, 552877). Its markets are on the sum of its matches, plus count markets
+  (highest-scoring match, number of draws, teams that score exactly N, ...). 104 of
+  the 2,293 matches saved on 2026-12-16 were such games, in 66 leagues, with 49,658
+  options.
+- `GetGameZip` describes it:
+  - `DI`: "5 Matches";
+  - `STD`: the matches, each with `O1`, `O2`, `O1I`, `O2I` and `O1D` (kickoff);
+  - `GI` "statDay": the same list as one string;
+  - `MIO.TSt`: the round ("Tour 16").
+- The results list it under the league's `champId`, with the same team ids. `dopInfo`
+  is "5 Matches" or "4 Matches, GMT 20:00", and `dateStart` is the first match's
+  kickoff.
+  - Its score adds up the matches' regular time, half by half. League Cup, 28 October:
+    "9:6(6:4,3:2)" from Liverpool–Chelsea 1:1 (then penalties), Sunderland–Brentford
+    3:2, Bournemouth–Aston Villa 3:0, Manchester City–Brighton 2:2 (then penalties)
+    and Fulham–Crystal Palace 0:1.
+  - On nine past specials, the league's first N matches from `dateStart` (at the
+    `dopInfo` time, if given) added up exactly.
+  - Sub-games "5 Matches. Corners" and "5 Matches. Yellow Cards" add up those
+    statistics.
+- Combined teams come as their own items too: "Liverpool/Sunderland/Fulham -
+  Chelsea/Brentford/Crystal Palace" "4:4(4:3,0:1)".
 
 ### Match events: `statisticfeed/api/v1/Game` (verified 2026-12-16)
 
@@ -189,6 +220,25 @@ GET /service-api/statisticfeed/api/v1/Game?id={SGI}&lng=en&ref=232
   other team's player.
 - `result1xzone/web/api/v1/game?gameId=...` answered `{"count":0}` for football; it
   serves the site's own virtual games.
+
+### Lineups: `statisticfeed/api/v1/LineUps` (verified 2026-12-16)
+
+```
+GET /service-api/statisticfeed/api/v1/LineUps?gameId={SGI}&lng=en&ref=232
+```
+
+- The parameter is `gameId`. Sending `statisticGameId` instead gives HTTP 400, "The
+  gameId field is required".
+- `players` gives each player's `id`, `name`, `shortName`, `country` and `rating`;
+  `teams` is as in `Game`.
+- `entity` has `teamHome`, `lineUpsHome` and `missingHome`, and the same for away.
+  - A lineup entry has `player`, `num`, `line`, `position`, `type` (1 starter, 2
+    substitute, 3 coach), `roles` (Goalkeeper, Captain), `birthDate` and `rating`.
+  - Its `events` are the player's own: cards with their reason ("Yellow card -
+    Unsportsmanlike conduct"), goals with the assist, and substitutions.
+  - `missing` lists the players out, with `reasonText` ("Knee injury (ACL)",
+    "Hamstring injury").
+- It gives no per-player shots, fouls or tackles (Crystal Palace–Manchester United).
 
 ### Kickoff times
 
@@ -613,6 +663,12 @@ own geo is 153, and the site sends its own country, not the visitor's.
 - Per-player shots, fouls and tackles: the site's scripts call no such endpoint for
   football. The statistics feed's player endpoints are cricket's (`CricketPlayerDetailed`,
   `CricketTopPlayers`) and league tables (`TopChamp/TopPlayers`, `TopChamp/LineUps`).
+  `LineUps` has ratings and each player's events, but no shots, fouls or tackles.
+- `LineUps` could settle more: card reasons for "yellow card for simulation" (9375)
+  and "for removing his top" (9478), and `roles` for "goalkeeper to get a yellow card"
+  (3507). The reason texts for those cards haven't been seen yet.
+- "Statistics Round" leagues have their own "Home - Away" specials. It isn't known yet
+  whether their results list the matches under that league or its parent.
 
 ## UI text dictionaries (verified)
 

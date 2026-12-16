@@ -256,7 +256,8 @@ def game(event_id, live=False, market_type=1):
 
 # ---------------------------------------------------------------- snapshots
 
-GAME_KEYS = ("I", "CI", "S", "O1", "O2", "O1I", "O2I", "LI", "L", "PN", "TG", "TN", "EC", "MG", "SGI")
+GAME_KEYS = ("I", "CI", "S", "O1", "O2", "O1I", "O2I", "LI", "L", "PN", "TG", "TN", "EC", "MG", "SGI", "DI")
+MEMBER_KEYS = ("O1", "O2", "O1I", "O2I", "O1D")   # a multi-match special's matches (STD)
 OUTCOME_KEYS = ("T", "C", "P", "CE", "PL")
 
 
@@ -268,6 +269,8 @@ def slim(v):
                  for g in v.get("GE", [])]
     if v.get("SG"):
         out["SG"] = [{k: sg[k] for k in ("I", "CI", "PN", "TG", "EC") if k in sg} for sg in v["SG"]]
+    if v.get("STD"):
+        out["STD"] = [{k: m[k] for k in MEMBER_KEYS if k in m} for m in v["STD"]]
     return out
 
 
@@ -462,6 +465,62 @@ def find_result(v, cache):
     if not item.get("status") and item.get("dateStart", 0) + playing_minutes(item) * 60 > time.time():
         return None, "still being played"
     return item, ""
+
+
+# A multi-match special's count, as the odds feed (DI) and the results (dopInfo) give it.
+SPECIAL = re.compile(r"(\d+) Matches(?:, GMT (\d\d):(\d\d))?")
+
+
+def combined(item):
+    """A results item that adds up other matches: a multi-match special ("Home - Away",
+    dopInfo "5 Matches") or combined teams ("Liverpool/Sunderland - Chelsea/Brentford")."""
+    o1 = item.get("opp1") or ""
+    return bool(item.get("dopInfo")) or "/" in o1 or o1.startswith("Home")
+
+
+def special_members(v, item, cache):
+    """The results of the matches a multi-match special ("Home vs Away") adds up, in
+    order, or (None, why). The odds feed lists them (STD: teams and kickoffs). Snapshots
+    saved before that was kept go by the special's count, "5 Matches" or "4 Matches, GMT
+    20:00": the league's first so many matches from its kickoff, at that time if it gives
+    one. settle checks that they add up to the special's score, half by half; on the past
+    rounds tried (Copa del Rey, League Cup, Premier League, nine specials) they all did."""
+    listed = v.get("STD")
+    if listed:
+        found = []
+        for m in listed:
+            game = {"LI": v["LI"], "S": m.get("O1D") or v["S"], "O1": m.get("O1", ""), "O2": m.get("O2", ""),
+                    "O1I": m.get("O1I"), "O2I": m.get("O2I")}
+            it, why = find_result(game, cache)
+            if it is None:
+                return None, f"{game['O1']} - {game['O2']}, a match of the special: {why}"
+            found.append(it)
+        return found, ""
+    m = SPECIAL.match(v.get("DI") or item.get("dopInfo") or "")
+    if not m:
+        return None, "a multi-match special: the snapshot doesn't say which matches it adds up"
+    n, s = int(m[1]), item.get("dateStart") or v["S"]
+    at = f"{m[2]}:{m[3]}" if m[2] else None
+    pool, picks, start = {}, [], (s // DAY - 1) * DAY
+    for key in ((v["LI"], start), (v["LI"], start + DAY)):
+        if key not in cache:
+            if key[1] > time.time():
+                break
+            cache[key] = results(key[0], key[1], key[1] + 2 * DAY)
+        pool.update((it.get("id"), it) for it in cache[key])
+        picks = sorted((it for it in pool.values() if not combined(it) and it.get("dateStart", 0) >= s
+                        and (at is None or time.strftime("%H:%M", time.gmtime(it["dateStart"])) == at)),
+                       key=lambda it: it["dateStart"])
+        if len(picks) > n:
+            break
+    if len(picks) < n:
+        return None, f"a multi-match special: {len(picks)} of its {n} matches have results"
+    if len(picks) > n and picks[n]["dateStart"] == picks[n - 1]["dateStart"]:
+        return None, "a multi-match special: can't tell which of the matches at one kickoff it adds up"
+    for it in picks[:n]:
+        if not it.get("status") and it.get("dateStart", 0) + playing_minutes(it) * 60 > time.time():
+            return None, f"{it.get('opp1')} - {it.get('opp2')}, a match of the special: still being played"
+    return picks[:n], ""
 
 
 # The main markets, printed by default (checked against the site's names, see docs).
@@ -833,6 +892,14 @@ def run_settle(args):
             report.append({"id": v.get("CI"), "home": v.get("O1"), "away": v.get("O2"), "status": why})
             continue
         events, note = None, ""
+        if not args.score and (v.get("STD") or SPECIAL.match(item.get("dopInfo") or "")):
+            try:
+                members, why = special_members(v, item, cache)
+            except FeedError as e:
+                members, why = None, f"a multi-match special: {e}"
+            item = dict(item, members=members) if members else dict(item, members_why=why)
+            note = f"a multi-match special of {len(members)} matches: " + ", ".join(
+                f"{it.get('opp1')} - {it.get('opp2')} {it.get('score')}" for it in members) if members else why
         if not args.score and goals is None and not args.no_events and v.get("SGI"):
             try:
                 events = match_events(v)
@@ -871,7 +938,9 @@ def run_settle(args):
                 row["name"] = option_label(names, row, v)
         report.append({"id": v.get("CI"), "home": v.get("O1"), "away": v.get("O2"), "league": v.get("L"),
                        "kickoff": v["S"], "played": played, "result": out["result"], "counts": counts,
-                       "events": events, "rows": out["rows"]})
+                       "events": events, "rows": out["rows"],
+                       **({"matches": [{"home": it.get("opp1"), "away": it.get("opp2"), "result": it.get("score")}
+                                       for it in item["members"]]} if item.get("members") else {})})
     if len(files) > 1:
         settled = sum(1 for r in report if "rows" in r)
         print(f"{len(files)} snapshots, {settled} with a result" + (": " if totals else "")

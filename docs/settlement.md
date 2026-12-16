@@ -41,13 +41,13 @@ run only adds new matches and refetches failed ones.
 `GetChampsZip`. That includes the 10 "Alternative Matches" leagues that pass the list's
 50-match cap. They hold 867 matches; the 367 past the cap come from the league pages.
 
-`snapshot --all` saved **2,293 matches with about 1.78 million options**: 949,198 in the
-matches themselves and 829,873 in their 6,225 sub-games. It took 17 minutes with 4
-workers and about 9,000 requests. Options per match, sub-games included:
+`snapshot --all` saved **2,293 matches with about 1.79 million options**: 949,124 in the
+matches themselves and 837,082 in their 6,246 sub-games. The first run took 17 minutes
+with 4 workers and about 9,000 requests. Options per match, sub-games included:
 
 | Options | Matches |
 |---|---|
-| 2,000 or more (max 5,333: Napoli–Fiorentina) | 212 |
+| 2,000 or more (max 7,100: Crystal Palace–Sunderland) | 212 |
 | 1,000 or more | 673 |
 | 500 or more | 882 |
 | 300 or more | 1,623 |
@@ -63,7 +63,9 @@ in the snapshot's `errors`.
 
 `countevents` caps a game's outcomes by whole groups. At 2000 it cut the "Players'
 stats" sub-games of 14 big matches (3,909 options at most) to about 2,048, so the tool
-now asks for 10000.
+now asks for 10000, and those matches were saved again. One match is still short of
+its `EC`: the site lists 3,912 options for Crystal Palace–Sunderland's "Players'
+stats" and gives 3,859.
 
 The site rate-limits. After about 9,000 requests in 17 minutes it answered HTTP 429
 with an empty body. Later that day it answered 429 after a few dozen requests, even at
@@ -216,6 +218,41 @@ are used when the match has a statistics id and its goals add up to the result:
   Performance Team 2: -7 pts. ...". `P` 11.02 is 11 to 20 points, 0.05 is 0 to 50, and
   51 (the "or more" outcome) is 51 or more. A negative score, below a band that starts
   at 0, is left to the site's rules.
+- **Multi-match specials** ("Home vs Away" games, one per league round, day or kickoff
+  time: 349, 353, 355, 357, 359, 361, 367, 369, 377, 1091, 2724, 2726, 3081, 8227,
+  8753, 9240):
+  - The special's own markets (1X2, totals, handicaps) settle on its result, the sum of
+    its matches' regular time: League Cup, 28 October, five matches, "9:6(6:4,3:2)".
+  - Its count markets (highest-scoring match, draws, home wins, matches with both teams
+    scoring, teams that scored exactly N goals, ...) need each match. The odds feed
+    lists them (`STD`), and `settle` fetches their results.
+  - Snapshots saved before `STD` was kept go by the special's count, "5 Matches" or
+    "4 Matches, GMT 20:00". They take the league's first so many matches from the
+    special's kickoff, at that time if given.
+  - Either way, the matches must add up to the special's own score in both halves, or
+    the count markets stay unsettled. Nine past specials did: Copa del Rey, League Cup
+    and Premier League.
+  - A match's regular time counts, as in the special's score.
+  - `P` packs two numbers:
+    - 1091: 150.025 is "matches over 1.5 goals: over 2.5";
+    - 9240: 100.025 is "teams on exactly 1 goal: over 2.5";
+    - 8227: 150201.0102 is "1.5 matches ending 2-1 or 1-2".
+- **All goals at one end** (9929 home, 9930 away, 9972 match): the teams change ends at
+  half time.
+  - So a team's goals are all at one end when it scored in only one half.
+  - The home side's first-half goals go in at the end where the away side scores after
+    the break.
+  - No goals is "No".
+- **Smaller statistic markets**:
+  - digit P in the figures (1104), e.g. 12:3 has a 3. Whether the 2 of 12 counts isn't
+    known, so that case stays open;
+  - VAR used (8203): a VAR check in the result;
+  - first goal kick or first shot towards goal, each with a "none" outcome (188, 9455);
+  - a goal in the same minutes of each half (11582, `P` 1.015 is minutes 1–15 and
+    46–60).
+  - Settled only when no goal or no card rules them out: goals from the six-yard box
+    (9895), a yellow card for simulation or for removing the shirt (9375, 9478), a
+    goalkeeper booked (3507).
 - **Never settled**:
   - penalties: the events don't mark them;
   - the kind of goal (header, from outside the box, free kick);
@@ -225,40 +262,42 @@ are used when the match has a statistics id and its goals add up to the result:
     a minute);
   - "first / last to happen" among throw-ins, fouls and goal kicks;
   - in-play markets (`G` 830, 7807, 9394, 9399, 2750, 3559, 3561, 1032, 10044, 10045);
-  - multi-match specials (367, 369, 2724, 2726, 1091, 9240, 3081, 361, 377, 8227);
-  - accumulators with conditions the results don't give (906, 8991–8999, 9009).
+  - accumulators with conditions the results don't give (906, 8991–8999, 9009);
+  - added time shown (311), goalkeepers' touches (8215, 8217), throw-in minutes (9456).
 
 ## How much settles
 
-All 2,293 saved matches (1,784,497 options) on the same made-up result, 2:1 (1:0,1:1),
-with nine statistics:
+All 2,293 saved matches (1,786,277 options) on the same made-up result, 2:1 (1:0,1:1),
+with nine statistics. Each multi-match special gets three made-up matches that add up
+to it.
 
 | | Settled | Unsettled |
 |---|---|---|
-| the results only | 83.9% | 287,967 |
-| with match events (made up from each match's own players: 23' home, 50' away, 67' home, two yellow cards, every listed player starting) | **96.5%** | 62,979 |
+| the results only | 84.3% | 279,691 |
+| with match events (made up from each match's own players: 23' home, 50' away, 67' home, two yellow cards, every listed player starting) | **96.9%** | 54,654 |
 
 With the events, the unsettled are:
 
 | Reason | Options |
 |---|---|
-| per-player statistics (shots, fouls, tackles, offsides) | 32,150 |
-| corner minutes | 6,912 |
-| multi-match specials | 6,816 |
-| penalties, goal kinds, "first / last to happen" | 5,149 |
+| per-player statistics (shots, fouls, tackles, offsides) | 32,143 |
+| corner minutes | 7,056 |
 | players the made-up lineups lack (players listed without a team) | 4,760 |
-| in-play markets | 2,226 |
-| header or from outside the box, how each goal was scored | 1,346 |
-| the tie's outcome (other leg or penalties) | 1,061 |
-| durations too close to the line for whole minutes | 766 |
-| other (incl. lines the made-up result lacks: "Cards", accumulator, performance points) | 1,793 |
+| penalties, "first / last to happen", other events | 3,880 |
+| in-play markets | 2,248 |
+| header or from outside the box, how each goal was scored | 1,342 |
+| the tie's outcome (other leg or penalties) | 1,065 |
+| durations too close to the line for whole minutes | 764 |
+| other (incl. lines the made-up result lacks: "Cards", accumulator, performance points) | 1,396 |
 
-Without events, the main gaps are player figures (147,661), goal minutes (62,119),
-match events (45,503) and goal order inside a half (14,074).
+Without events, the main gaps are player figures (147,656), goal minutes (62,150),
+match events (43,972) and goal order inside a half (14,078).
+
+Every market group seen has a rule, or a reason why the results can't decide it.
 
 ## Checks
 
-- `tools/test_settle.py`: 26 tests, hand-worked:
+- `tools/test_settle.py`: 31 tests, hand-worked:
   - Manchester City 5:0 Bradford with corners and cards (about 100 outcomes), and its
     real accumulator and performance-points lines;
   - extra time, a cancelled match, goal order, goal minutes, goal intervals;
@@ -267,7 +306,15 @@ match events (45,503) and goal order inside a half (14,074).
     contradict each other, unreadable layouts;
   - comebacks, HT-FT specials, result and both teams to score, yellow cards;
   - players with and without events: bench (void), substitutes, own goals, pairs;
-  - durations and the first 5 minutes from goal and card minutes.
+  - durations and the first 5 minutes from goal and card minutes;
+  - the League Cup special of 28 October (five matches, two decided on penalties): 35
+    count outcomes and two of its own markets; a special whose matches don't add up;
+    one with a cancelled match;
+  - all goals at one end, digit in the score, VAR, first goal kick, goals in the same
+    minutes of each half.
+- Multi-match specials: on past results, nine specials (Copa del Rey 2–3 and 15
+  December, League Cup 27–28 October, Premier League 13 December) each add up exactly,
+  half by half, from the league's first N matches after their kickoff.
 - Real results:
   - Man City–Bradford, from the sample `samples/GetGameZip_384802768.json`. The results
     API gives 5:0 (2:0,3:0), with kickoff at 19:45 UTC, 15 minutes before the scheduled
@@ -296,7 +343,8 @@ match events (45,503) and goal order inside a half (14,074).
 | 11581 | 1X2 (2UP) | Win if the team won, or led by two at some point | Usually paid out early at a two-goal lead |
 | 10091, 10092 | win the 1st half and not the match | as named | Fits the odds |
 | 9 (178) | Draw 0-0 | the match ends 0:0 | Odds 36–65 in e-football with totals of 4.5–11.5. Live at 0:0 it means "no further goal", which is the same thing |
-| 9240 | (unnamed special) | unsettled | Its odds fit only the multi-match "Home - Away" special |
+| 9240 | How Many Teams Will Score Specified Number Of Goals: "Teams To Score () Goals - TO ()" | Teams, two a match, that scored **exactly** N goals (`P` 100.025 = 1 goal, over 2.5 teams) | Premier League special of 5 matches: the lines centre on about 2.4 teams with 0 goals, 3.2 with 1 and 2.2 with 2, as "exactly" gives; "at least 1" would be about 7.5 |
+| 9929, 9930, 9972 | "All Goals To Be Scored On One Side Of The Field" | At one end of the pitch: teams change ends at half time. No goals is "No" | A goal model of each match, 269 matches: the match market's odds imply 0.350 against 0.335, home 0.469 against 0.475, away 0.471 against 0.478 (correlation 0.93–0.96). "No goals is void" would put a team near 0.64. The match market's odds can't tell "one end" from "one half"; the name says end |
 | 9936, 9126 | "Win In Interval": "1-3 - home", "... - Neither", "Interval 1-4 Will Not Be Completed" | Who scores more of goals a to b (`P` = a + b/1000); "Neither" or "not completed" when fewer than b goals come | "Neither" (goals 1–3) is priced like under 2.5 goals, and "not completed" (goals 1–4) like under 3.5, in the same match. Minutes would price "Neither" near 1.0 |
 | 10036 | "home To Score From ():00 To ():59" | `P` 1.01 is from 1:00 to 10:59 | Odds 5–10 fit a 10-minute window, not one minute (that would be about 70) |
 | 101 | "Team Wins" (cups) | the match winner with extra time and penalties | Belgrano–River: 2.57 / 1.42 against a 1X2 of 3.99 / 3.15 / 1.85, so the home side's price is its win plus about 45% of the draw |

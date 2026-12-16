@@ -96,12 +96,12 @@ Session 7 widened it, at the user's request:
     statistics with halves (corners, yellow cards, shots, ...), the status and the
     real kickoff (`dateStart`). Its windows must be whole hours, at most two days.
     It covers normal, "Alternative Matches", e-football and virtual leagues.
-  - **Snapshots**: `snapshot --all` saved 2,293 matches with about 1.78 million
-    options (matches 949,198, sub-games 829,873). 882 matches have 500 or more
-    options, 212 have 2,000 or more (Napoli–Fiorentina 5,333). The rest are e-football,
-    virtual, Alternative Matches and small leagues, where the site offers fewer.
-    `countevents` is now 10000: 2000 cut the "Players' stats" sub-games of 14 big
-    matches.
+  - **Snapshots**: `snapshot --all` saved 2,293 matches with about 1.79 million
+    options (matches 949,124, sub-games 837,082). 882 matches have 500 or more
+    options, 212 have 2,000 or more (Crystal Palace–Sunderland 7,100). The rest are
+    e-football, virtual, Alternative Matches and small leagues, where the site offers
+    fewer. `countevents` is now 10000: 2000 cut the "Players' stats" sub-games of 14
+    big matches, which were saved again.
   - **Rate limit**: after about 9,000 requests in 17 minutes the site answered HTTP
     429; later it did so after a few dozen. The tool spaces requests (`--gap`, default
     1 s), backs off on 429 and keeps complete snapshots over failed ones.
@@ -128,14 +128,23 @@ Session 7 widened it, at the user's request:
     - Accumulators (2410, 2476, 2478, 2484, 2486) settle on the result's "Accumulator
       Outcomes" line, and performance points (2390, 2392, 2480) on its "Alternative
       Outcomes" line.
-    - Coverage on all 2,293 snapshots (1,784,497 options) with a made-up 2:1: 83.9%
-      from the results alone, 96.5% with match events. What's left needs per-player
-      shots and fouls (the site has no football endpoint for them), corner minutes,
-      penalties, other matches (multi-match specials) or in-play timing.
-    - Checks: 26 hand-worked tests; real results (Man City 5:0 Bradford; 22
-      e-football matches, 98.1% settled, one checked option by option); the statistics
-      feed's goals against the half scores of seven matches; expected returns under
-      each match's fitted goal model.
+    - **Multi-match specials** ("Home vs Away", 104 of the saved games, 66 leagues):
+      their own markets settle on their result, the sum of their matches' regular
+      time. Their count markets need each match: the odds feed lists them (`STD`,
+      now kept in snapshots), and `settle` fetches each result and checks that they
+      add up to the special's score, half by half. Older snapshots go by the count
+      ("5 Matches", "4 Matches, GMT 20:00"): the league's first N matches from the
+      special's kickoff. That added up on all nine past specials tried.
+    - "All goals on one side of the field" (9929, 9930, 9972) is read as one end of
+      the pitch (teams change ends at half time); the odds of 269 matches fit it.
+    - Coverage on all 2,293 snapshots with a made-up 2:1: 84.3% from the results
+      alone, 96.9% with match events. What's left needs per-player shots and fouls
+      (the site has no football endpoint for them), corner minutes, penalties, goal
+      kinds or in-play timing. Every market group seen has a rule or a reason.
+    - Checks: 31 hand-worked tests; real results (Man City 5:0 Bradford; 22
+      e-football matches, 98.1% settled, one checked option by option; nine
+      multi-match specials); the statistics feed's goals against the half scores of
+      seven matches; expected returns under each match's fitted goal model.
     - Readings from the odds: HT-FT 2858/2859 is "half-time result, then full-time
       double chance"; "Win In Interval" (9936, 9126) counts goals a to b; "Team Wins"
       (101) includes extra time and penalties.
@@ -162,10 +171,14 @@ All optional:
    to a prediction product. The text may come from a CMS call in the page's script;
    `/web-api/information/rulesmenu` is the only other rules path seen.
 2. Find the statistics feed's event types for penalties and red cards.
-3. Live-update WebSocket, via a HAR capture from the user's browser (DevTools,
+   `statisticfeed/api/v1/LineUps?gameId={SGI}` gives each player's events with the
+   card's reason, `roles` (Goalkeeper) and the missing players; it could settle
+   "yellow card for simulation" (9375) and "goalkeeper booked" (3507).
+3. Check where "Statistics Round" leagues' specials find their matches' results.
+4. Live-update WebSocket, via a HAR capture from the user's browser (DevTools,
    Network, Preserve log, reload a match page, Save all as HAR). The site serves a
    JS-free page to automated clients, so don't automate a browser.
-4. 3009's prices fit "2nd-half result & 2nd-half total" better than its name; it is
+5. 3009's prices fit "2nd-half result & 2nd-half total" better than its name; it is
    settled by the name. The site's betting rules may settle it.
 
 The analysis scripts are not committed; the method is described in the docs.

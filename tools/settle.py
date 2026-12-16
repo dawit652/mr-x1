@@ -466,6 +466,73 @@ def halves_of(x, team=None):
     return [h if team == 0 else a if team == 1 else h + a for h, a in x.s.need_halves()]
 
 
+def one_end(x, team=None):
+    """All the goals went in at one end. The teams change ends at half time, so a team's
+    goals of both halves are at different ends, and the home side's first-half goals go
+    in at the end where the away side scores after the break. No goals: no."""
+    (h1, a1), (h2, a2) = x.s.need_halves()
+    ends = (h1, h2) if team == 0 else (a1, a2) if team == 1 else (h1 + a2, a1 + h2)
+    return sum(ends) > 0 and min(ends) == 0
+
+
+# -- multi-match specials: their markets count over the matches the special adds up, on
+#    each match's regular time, as its own score does.
+def matches_of(x):
+    return x.result.member_scores()
+
+
+def count_of(x, test):
+    return sum(1 for h, a in matches_of(x) if test(h, a))
+
+
+def over_under(over_t, under_t, figure):
+    """Rules for an Over/Under pair on figure(x)."""
+    return {over_t: lambda x, p: line(figure(x), p), under_t: lambda x, p: line(-figure(x), -p)}
+
+
+def matches_past(x, p, more):
+    """Matches whose total is over (more) or under the first of P's two lines, and P's
+    second line: 150.025 = over 1.5 goals, 2.5 matches."""
+    goals, count = two_lines(p)
+    totals = [h + a for h, a in matches_of(x)]
+    if goals in totals:
+        raise Unsettled("a match's total lands on the line")
+    return sum(1 for t in totals if (t > goals) == more), count
+
+
+def teams_on(x, p):
+    """Teams that scored exactly N goals, and the line: 100.025 = 1 goal, 2.5 teams."""
+    goals, count = two_lines(p)
+    return sum((h == goals) + (a == goals) for h, a in matches_of(x)), count
+
+
+def matches_with_scores(x, p):
+    """Matches that ended a-b or b-a, and the line: 150201.0102 = 1.5 matches, 2-1 or 1-2."""
+    whole = int(p)
+    scores = two_scores(whole % 1000 + (p - whole))
+    return sum(1 for m in matches_of(x) if m in scores), whole // 1000 / 100
+
+
+def all_matches(x, test):
+    return all(test(h, a) for h, a in matches_of(x))
+
+
+def each_total(x, p, more):
+    totals = [h + a for h, a in matches_of(x)]
+    if p in totals:
+        raise Unsettled("a match's total lands on the line")
+    return all((t > p) == more for t in totals)
+
+
+def with_overtime(x, shootout):
+    """Matches of the special that went to extra time, or to a shoot-out."""
+    n = 0
+    for m in x.result.members or []:
+        n += (m.overtime()[1] is not None) if shootout else m.extra_time_played()
+    matches_of(x)   # the matches are all there and add up
+    return n
+
+
 def half_results(x):
     return [res(h, a) for h, a in x.s.need_halves()]
 
@@ -1049,6 +1116,61 @@ def last_of(team):
     return f
 
 
+def first_or_none(team):
+    """The team has the first of a statistic, in a market with its own "none at all" outcome."""
+    def f(x, p):
+        return x.h + x.a > 0 and first_of(team)(x, p)
+    return f
+
+
+def digit_in(x, d):
+    """Digit d shows in the figures h:a. In a figure of 10 or more ("12:3") it isn't known
+    whether the site counts the digits inside it; settled only when that doesn't matter."""
+    d = int(d)
+    plain, literal = d in (x.h, x.a), str(d) in f"{x.h}{x.a}"
+    if plain != literal:
+        raise Unsettled(f"{x.h}:{x.a}: whether digit {d} inside a figure of 10 or more counts isn't known")
+    return plain
+
+
+def window_each_half(x, lo, hi):
+    """A goal in minutes lo..hi of each half (the second half's minutes 45 + lo..45 + hi)."""
+    answers = []
+    for a, b in ((lo, hi), (45 + lo, 45 + hi)):
+        try:
+            answers.append(in_window(x, None, a, b))
+        except Unsettled:
+            answers.append(None)
+    if False in answers:
+        return False
+    if None in answers:
+        raise Unsettled(NO_MINUTES)
+    return True
+
+
+NO_HOW = "needs how each goal was scored, which the match events don't give"
+
+
+def some_goals(x, p, over_side):
+    """Goals of one kind (from the six-yard box, ...) over p: known when the match's goals
+    are too few to reach the line."""
+    if TOTAL(x) < p:
+        return not over_side
+    raise Unsettled(NO_HOW)
+
+
+def card_for(why):
+    """A yellow card shown for a reason (simulation, ...): no when there was none at all."""
+    def f(x, p):
+        cards = x.stats.get("yellow cards") if x.s is None or x.s.label != "yellow cards" else x.s
+        if cards is None:
+            raise Unsettled("the result has no 'Yellow Cards' figures")
+        if cards.h + cards.a == 0:
+            return False
+        raise Unsettled(f"needs {why}, which the results don't give")
+    return f
+
+
 def red_count(x, team):
     """The team's sendings off in regular time, from the match events."""
     ev = x.result.events if x.result else None
@@ -1237,6 +1359,38 @@ RULES = {
            10211: lambda x, p: min(halves_of(x, 1)) > 0 and min(halves_of(x, 0)) == 0,
            10213: lambda x, p: (min(halves_of(x, 0)) > 0) != (min(halves_of(x, 1)) > 0)},
     10096: {10215: lambda x, p: min(halves_of(x, 0)) == 0 and min(halves_of(x, 1)) == 0},
+    367: over_under(1323, 1324, lambda x: max(h + a for h, a in matches_of(x))),
+    369: over_under(1325, 1326, lambda x: max(max(h, a) for h, a in matches_of(x))),
+    2724: over_under(3533, 3534, lambda x: max(h for h, a in matches_of(x))),
+    2726: over_under(3535, 3536, lambda x: max(a for h, a in matches_of(x))),
+    1091: {2200: lambda x, p: line(*matches_past(x, p, True)),
+           2201: lambda x, p: line(*(-n for n in matches_past(x, p, True))),
+           2202: lambda x, p: line(*matches_past(x, p, False)),
+           2203: lambda x, p: line(*(-n for n in matches_past(x, p, False)))},
+    9240: {9724: lambda x, p: line(*teams_on(x, p)), 9725: lambda x, p: line(*(-n for n in teams_on(x, p)))},
+    8227: {7446: lambda x, p: line(*matches_with_scores(x, p)),
+           7447: lambda x, p: line(*(-n for n in matches_with_scores(x, p)))},
+    3081: {**over_under(4187, 4188, lambda x: count_of(x, lambda h, a: h == a)),
+           **over_under(4189, 4190, lambda x: count_of(x, lambda h, a: h == a == 0)),
+           **over_under(4294, 4295, lambda x: count_of(x, lambda h, a: h == a == 1)),
+           **over_under(4296, 4297, lambda x: count_of(x, lambda h, a: h == a == 2)),
+           **over_under(4298, 4299, lambda x: count_of(x, lambda h, a: h == a == 3)),
+           **over_under(4300, 4301, lambda x: count_of(x, lambda h, a: abs(h - a) >= 3)),
+           **over_under(4191, 4192, lambda x: with_overtime(x, False)),
+           **over_under(4193, 4194, lambda x: with_overtime(x, True))},
+    361: {**over_under(1317, 1318, lambda x: count_of(x, lambda h, a: h > a)),
+          **over_under(1319, 1320, lambda x: count_of(x, lambda h, a: h == a)),
+          **over_under(1321, 1322, lambda x: count_of(x, lambda h, a: h < a)),
+          **over_under(2008, 2009, lambda x: count_of(x, lambda h, a: h != a))},
+    377: over_under(1333, 1334, lambda x: count_of(x, lambda h, a: h > 0 and a > 0)),
+    349: {1303: lambda x, p: all_matches(x, lambda h, a: h >= a)},
+    353: {1307: lambda x, p: all_matches(x, lambda h, a: h > 0 and a > 0)},
+    355: {1309: lambda x, p: all_matches(x, lambda h, a: h > 0)},
+    8753: {8466: lambda x, p: all_matches(x, lambda h, a: a > 0)},
+    359: {1315: lambda x, p: all_matches(x, lambda h, a: h == 0 or a == 0)},
+    357: {1311: lambda x, p: each_total(x, p, True), 1313: lambda x, p: each_total(x, p, False)},
+    9929: {12143: lambda x, p: one_end(x, 0)}, 9930: {12145: lambda x, p: one_end(x, 1)},
+    9972: {12580: lambda x, p: one_end(x)},
     6681: {5194: lambda x, p: min(halves_of(x, 0)) > 0, 5195: lambda x, p: min(halves_of(x, 1)) > 0},
     10037: {486: lambda x, p: min(halves_of(x, 0)) > 0},
     10038: {488: lambda x, p: min(halves_of(x, 1)) > 0},
@@ -1558,6 +1712,14 @@ RULES.update({
           6014: lambda x, p: first_in(x, None, *span(p)), 6016: lambda x, p: last_in(x, None, *span(p)),
           6015: lambda x, p: TOTAL(x) == 0, 6017: lambda x, p: TOTAL(x) == 0},
     7: {3537: lambda x, p: (x.h, x.a) in two_scores(p)},              # 3:2 or 2:3
+    1104: {2235: lambda x, p: digit_in(x, p)},                        # digit P in the score
+    11582: {16687: lambda x, p: window_each_half(x, *span(p))},       # 1.015: minutes 1-15 of each half
+    9895: {12026: lambda x, p: some_goals(x, p, True), 12027: lambda x, p: some_goals(x, p, False)},
+    9375: {10531: card_for("why each card was shown")}, 9478: {10529: card_for("why each card was shown")},
+    3507: {4882: card_for("who was booked and where he plays")},
+    188: {1007: first_or_none(0), 1008: first_or_none(1), 1009: lambda x, p: x.h + x.a == 0},
+    9455: {10449: first_or_none(0), 10450: first_or_none(1), 10451: lambda x, p: x.h + x.a == 0},
+    8203: {7416: lambda x, p: x.h + x.a > 0, 10043: lambda x, p: x.h + x.a > 0},   # VAR checks
     9556: {10322: lambda x, p: x.a > x.h and x.h >= p and trailed_by(x, 1, p)},
     7809: {6758: two_way_nth(0), 6759: two_way_nth(1)},               # next yellow card (2-way)
     10744: {14589: two_way_nth(0), 14590: two_way_nth(1)},            # next offside (2-way)
@@ -1646,6 +1808,11 @@ NO_SIDES = {
     10104: {10315: 10314}, 10105: {10317: 10316}, 10087: {10271: 10270}, 10088: {10279: 10278},
     9403: {7423: 7422, 8219: 8218},
     787: {4028: 4027, 4030: 4029, 4032: 4031, 4034: 4033, 4036: 4035, 4038: 4037}, 375: {1332: 1331},
+    9929: {12144: 12143}, 9930: {12146: 12145}, 9972: {12581: 12580},
+    1104: {2236: 2235}, 11582: {16688: 16687}, 9375: {10532: 10531}, 9478: {10530: 10529}, 3507: {4883: 4882},
+    8203: {7417: 7416, 10044: 10043},
+    349: {1304: 1303}, 353: {1308: 1307}, 355: {1310: 1309}, 8753: {8467: 8466}, 359: {1316: 1315},
+    357: {1312: 1311, 1314: 1313},
     10551: {14106: 14105, 14108: 14107}, 10552: {14110: 14109, 14112: 14111},
     10553: {14114: 14113, 14116: 14115}, 10554: {14118: 14117, 14120: 14119},
     10555: {14122: 14121, 14124: 14123}, 10556: {14126: 14125, 14128: 14127},
@@ -1656,12 +1823,13 @@ for _g, _pairs in NO_SIDES.items():
 
 # Groups the result can't decide at all, and why.
 NOT_SETTLEABLE = {
-    **dict.fromkeys((50, 883, 9422, 10084, 10262, 11607, 11608, 9423, 9929, 9930, 9972, 9242, 317, 881, 9405),
+    **dict.fromkeys((50, 883, 9422, 10084, 10262, 11607, 11608, 9423, 9242, 317, 881, 9405),
                     NO_EVENTS),
-    **dict.fromkeys((367, 369, 2724, 2726, 1091, 9240, 3081, 361, 377, 8227, 349, 353, 355, 357, 359, 8753),
-                    "a multi-match special: needs every match's figures"),
     **dict.fromkeys((8113, 2983), "needs the competition's winner, which one match doesn't give"),
     10843: NO_EVENTS, 373: NO_EVENTS,
+    **dict.fromkeys((8215, 8217), "needs the goalkeepers' touches, which the results don't give"),
+    311: "needs the added time shown, which the results don't give",
+    9456: "needs the minutes of the throw-ins, which the results don't give",
     **dict.fromkeys((2398, 2402, 2404, 2406), "needs card minutes, which the results don't give"),
     **dict.fromkeys((8991, 8993, 8995, 8997, 8999, 9009, 906),
                     "a combination with cards, players or events the results don't give"),
@@ -1876,7 +2044,7 @@ MATCH_LABELS = {"match", "1st half", "2nd half", "match with extra time"}
 # Sub-games whose markets are on the match's own goals (who scores, what comes first), or
 # on the result's text lines (accumulator figures, performance points): the results have
 # no score under these titles, so they settle on the match.
-ON_MATCH_GOALS = {"players' stats", "first to happen", "accumulator outcomes", "alternative outcomes"}
+ON_MATCH_GOALS = {"players' stats", "first to happen", "accumulator outcomes", "alternative outcomes", "special bets"}
 # ... and these on its goals with extra time included
 WITH_EXTRA_TIME = {"player stats (including extra time)"}
 
@@ -1934,6 +2102,9 @@ class Result:
 
     def __init__(self, item, goals=None, events=None):
         self.item = item
+        # a multi-match special ("Home - Away"): the results of the matches it adds up
+        self.members = [Result(m) for m in item["members"]] if item.get("members") else None
+        self.members_why = item.get("members_why") or ""
         self.events = Events(events) if events is not None else None
         if goals is None and self.events is not None:
             goals = [(g["team"], g["minute"]) for g in self.events.goals]
@@ -2022,6 +2193,26 @@ class Result:
 
     def cancelled(self):
         return "cancel" in self.status.lower()
+
+    def member_scores(self):
+        """The regular-time (home, away) of each match a multi-match special is made of.
+        They must add up to the special's own score, half by half, as they do on the site
+        (England. League Cup, 28 October: five matches, "9:6(6:4,3:2)")."""
+        if not self.members:
+            raise Unsettled(self.members_why or "a multi-match special: needs the results of its matches")
+        scores, sums = [], [0, 0, 0, 0]
+        for m in self.members:
+            name = f"{m.item.get('opp1')} - {m.item.get('opp2')}"
+            if m.status:
+                raise Unsettled(f"{name}, a match of the special: {m.status.lower()}")
+            if not m.periods or len(m.periods) < 2:
+                raise Unsettled(f"no halves in the result of {name} ({m.text!r})")
+            (h1, a1), (h2, a2) = m.periods[:2]
+            scores.append((h1 + h2, a1 + a2))
+            sums = [x + y for x, y in zip(sums, (h1, a1, h2, a2))]
+        if not self.periods or [tuple(sums[:2]), tuple(sums[2:])] != [tuple(q) for q in self.periods[:2]]:
+            raise Unsettled(f"the special's matches don't add up to its result {self.text!r}")
+        return scores
 
     def period_for(self, pn, tg):
         """The figures a sub-game settles on: (Period, "") or (None, why)."""

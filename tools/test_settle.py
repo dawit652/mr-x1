@@ -148,6 +148,78 @@ class Others(unittest.TestCase):
         self.assertEqual(settle(item, 8099, 7173, 1, pn="1st half"), S.WIN)
         self.assertEqual(settle(item, 8101, 7176, 1, pn="1st half"), S.WIN)
 
+    def test_all_goals_at_one_end(self):
+        """The teams change ends at half time: home's first-half goals and away's
+        second-half goals go in at the same end."""
+        item = {"score": "1:1 (1:0,0:1)"}                    # both at one end
+        self.assertEqual(settle(item, 9972, 12580), S.WIN)
+        self.assertEqual(settle(item, 9972, 12581), S.LOSE)
+        self.assertEqual(settle(item, 9929, 12143), S.WIN)   # home's one goal: one end
+        self.assertEqual(settle(item, 9930, 12145), S.WIN)
+        item = {"score": "2:1 (1:0,1:1)"}                    # home scored in both halves
+        self.assertEqual(settle(item, 9972, 12581), S.WIN)
+        self.assertEqual(settle(item, 9929, 12144), S.WIN)
+        self.assertEqual(settle(item, 9930, 12145), S.WIN)
+        item = {"score": "1:1 (1:1,0:0)"}                    # one goal at each end
+        self.assertEqual(settle(item, 9972, 12580), S.LOSE)
+        item = {"score": "0:0 (0:0,0:0)"}                    # no goals: no
+        for g, no in ((9972, 12581), (9929, 12144), (9930, 12146)):
+            self.assertEqual(settle(item, g, no), S.WIN)
+        self.assertEqual(settle({"score": "1:0"}, 9972, 12580), S.OPEN)    # no halves
+
+    def test_multi_match_special(self):
+        """England. League Cup, 28 October: the special "Home - Away", "5 Matches", adds up
+        the five matches' regular time (two of them went to penalties)."""
+        games = ["2:1 (1:1,0:0,0:0,1:0)", "3:2 (3:1,0:1)", "3:0 (1:0,2:0)", "3:2 (1:1,1:1,0:0,1:0)", "0:1 (0:1,0:0)"]
+        members = [{"opp1": f"Home {i}", "opp2": f"Away {i}", "score": sc} for i, sc in enumerate(games)]
+        item = {"score": "9:6(6:4,3:2)", "dopInfo": "5 Matches", "members": members}
+        for (g, t, p), want in {
+                (367, 1323, 4.5): S.WIN, (367, 1324, 4.5): S.LOSE, (367, 1323, 5.5): S.LOSE,   # best match total 5
+                (369, 1325, 2.5): S.WIN, (2724, 3533, 3.5): S.LOSE, (2726, 3536, 2.5): S.WIN,  # 3, home 3, away 2
+                (1091, 2200, 250.025): S.WIN, (1091, 2201, 250.025): S.LOSE,   # 3 matches over 2.5 goals
+                (1091, 2202, 250.015): S.WIN, (1091, 2203, 250.015): S.LOSE,   # 2 under 2.5
+                (9240, 9724, 0.015): S.WIN,                                    # 2 teams without a goal
+                (9240, 9724, 100.025): S.WIN, (9240, 9725, 100.025): S.LOSE,   # 3 teams on exactly 1
+                (3081, 4187, 1.5): S.WIN, (3081, 4190, 0.5): S.WIN, (3081, 4296, 0.5): S.WIN,  # 1:1, 2:2
+                (3081, 4300, 0.5): S.WIN, (3081, 4193, 1.5): S.WIN,            # 3:0; two shoot-outs
+                (3081, 4191, 0.5): S.OPEN,                                     # extra time or straight to pens?
+                (361, 1317, 1.5): S.WIN, (361, 1319, 1.5): S.WIN, (361, 1322, 1.5): S.WIN,  # 2 home, 2 draws, 1 away
+                (377, 1333, 2.5): S.WIN,
+                (8227, 7446, 50000.0101): S.WIN, (8227, 7446, 50201.0102): S.LOSE,   # one 1-1, no 2-1
+                (8227, 7447, 50201.0102): S.WIN, (8227, 7446, 50302.0203): S.WIN,    # one 3-2
+                (349, 1303, 0): S.LOSE, (349, 1304, 0): S.WIN, (353, 1307, 0): S.LOSE, (355, 1310, 0): S.WIN,
+                (8753, 8466, 0): S.LOSE, (359, 1315, 0): S.LOSE, (357, 1312, 2.5): S.WIN, (357, 1313, 2.5): S.LOSE,
+                (1, 1, 0): S.WIN, (17, 9, 14.5): S.WIN}.items():     # its own markets: on 9:6
+            with self.subTest(g=g, t=t, p=p):
+                self.assertEqual(settle(item, g, t, p), want)
+        self.assertEqual(settle(dict(item, members=members[:4]), 367, 1323, 4.5), S.OPEN)   # doesn't add up
+        cancelled = [dict(members[0], status="Cancelled")] + members[1:]
+        self.assertEqual(settle(dict(item, members=cancelled), 367, 1323, 4.5), S.OPEN)
+        self.assertEqual(settle({"score": "9:6(6:4,3:2)"}, 361, 1317, 1.5), S.OPEN)        # matches unknown
+
+    def test_digits_windows_var_and_firsts(self):
+        shots = {"score": "2:1 (1:0,1:1)", "subGame": [{"title": "Shots On Target", "score": "12:3 (5:1,7:2)"},
+                                                      {"title": "VAR Checks", "score": "0:1 (0:1,0:0)"},
+                                                      {"title": "Goal kicks", "score": "0:4 (0:2,0:2)"},
+                                                      {"title": "Yellow Cards", "score": "2:1 (1:0,1:1)"}]}
+        sot = dict(tg="Shots On Target")
+        self.assertEqual(settle(shots, 1104, 2235, 3, **sot), S.WIN)      # 12:3 shows a 3
+        self.assertEqual(settle(shots, 1104, 2236, 5, **sot), S.WIN)      # ... and no 5
+        self.assertEqual(settle(shots, 1104, 2235, 2, **sot), S.OPEN)     # the 2 of 12: counted?
+        self.assertEqual(settle(shots, 8203, 7416, tg="VAR Checks"), S.WIN)
+        self.assertEqual(settle(shots, 8203, 7417, tg="VAR Checks", pn="2nd half"), S.WIN)
+        self.assertEqual(settle(shots, 188, 1008, tg="Goal kicks"), S.WIN)   # only the away side had any
+        self.assertEqual(settle(shots, 188, 1009, tg="Goal kicks"), S.LOSE)
+        self.assertEqual(settle(shots, 9375, 10531, tg="Yellow Cards"), S.OPEN)
+        self.assertEqual(settle(CITY, 9375, 10532, tg="Yellow Cards"), S.WIN)   # no cards at all
+        self.assertEqual(settle(CITY, 3507, 4882, tg="Special bets"), S.LOSE)
+        minutes = S.parse_goals("h10,a50,h80")                                # 2:1 (1:0,1:1)
+        self.assertEqual(settle(shots, 11582, 16687, 1.015, goals=minutes), S.WIN)   # 10' and 50'
+        self.assertEqual(settle(shots, 11582, 16687, 1.015), S.OPEN)
+        self.assertEqual(settle({"score": "1:0 (1:0,0:0)"}, 11582, 16688, 1.015), S.WIN)  # none after the break
+        self.assertEqual(settle({"score": "0:0 (0:0,0:0)"}, 9895, 12027, 0.5), S.WIN)    # six-yard box goals
+        self.assertEqual(settle({"score": "1:0 (1:0,0:0)"}, 9895, 12027, 0.5), S.OPEN)
+
     def test_result_and_both_score(self):
         self.assertEqual(settle({"score": "2:1 (1:0,1:1)"}, 880, 1855), S.WIN)
         self.assertEqual(settle({"score": "2:0 (1:0,1:0)"}, 880, 1855), S.LOSE)    # away didn't score
