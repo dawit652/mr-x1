@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Small client for the 1xbet.et football feed. Findings: docs/1xbet-football-endpoints.md
 
-    python3 tools/football_feed.py leagues             # football leagues: id and name
-    python3 tools/football_feed.py matches 105759      # upcoming matches in one league
+    python3 tools/football_feed.py leagues             # every football league: id, matches, name
+    python3 tools/football_feed.py matches             # every upcoming match, by kickoff
+    python3 tools/football_feed.py matches 88637       # one league's matches
+    python3 tools/football_feed.py matches --date 2026-12-19 --tz 0   # one day, kickoff in UTC
     python3 tools/football_feed.py live                # football matches in play
     python3 tools/football_feed.py game 399952743      # one match: 1X2, markets, sub-games
     python3 tools/football_feed.py game 779844161 --live
@@ -12,39 +14,73 @@
     python3 tools/football_feed.py game 399952743 --all    # every market, with the site's names
     python3 tools/football_feed.py game 399952743 --group 17,9404  # only these groups, named
     python3 tools/football_feed.py names 9404 9406         # the site's names for market groups
+    python3 tools/football_feed.py snapshot 399952743 --out snaps   # save every option, sub-games too
+    python3 tools/football_feed.py snapshot --all --out snaps       # ... for every upcoming match
+    python3 tools/football_feed.py results 119237 --date 2026-12-15 # a league's finished matches
+    python3 tools/football_feed.py settle snaps                     # settle every saved option
+    python3 tools/football_feed.py settle snaps/384802768.json.gz --show all
+    python3 tools/football_feed.py settle FILE --score "5:0 (2:0,3:0)" --goals h9,h30,h52,h66,h81
 
-League and match ids come from the site's server-rendered pages. Odds come from
-service-api/LineFeed/GetGameZip (pre-match) and service-api/LiveFeed/GetGameZip (live).
-Market and outcome names come from the JSON templates the site's betting app loads
-(genfiles/betting-admin/market-templates). Standard library only.
+Leagues and matches come from service-api/LineFeed/GetChampsZip and Get1x2_VZip, with the
+site's own country (213); live matches from the server-rendered live page. Odds come from
+service-api/LineFeed/GetGameZip (pre-match) and service-api/LiveFeed/GetGameZip (live),
+results from service-api/result/web/api/v3/games. Market and outcome names come from the
+JSON templates the site's betting app loads (genfiles/betting-admin/market-templates).
+Settlement rules are in tools/settle.py. Standard library only.
 """
 import argparse
+import concurrent.futures
 import datetime as dt
 import decimal
+import glob
 import gzip
 import html
 import json
+import os
 import re
+import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
+import settle
+
 SITE = "https://1xbet.et"
 PARTNER = 232  # site config -1000 ("ref"), from /bff-api/config/group/get
 GROUP = 658    # site config -1001 ("gr", also the analytics projectId)
+COUNTRY = 213  # Ethiopia. The list methods answer HTTP 406 for any other country
+EAT = 3        # the site shows East Africa Time, UTC+3
 
 
-def fetch(path, params=None):
+class FeedError(Exception):
+    """A request the site refused or that failed."""
+
+
+def fetch(path, params=None, tries=3):
     url = SITE + path + ("?" + urllib.parse.urlencode(params) if params else "")
     req = urllib.request.Request(url, headers={"Accept-Encoding": "gzip"})
-    try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            raw = resp.read()
-            if resp.headers.get("Content-Encoding") == "gzip":
-                raw = gzip.decompress(raw)
-    except urllib.error.HTTPError as e:
-        raise SystemExit(f"HTTP {e.code} for {url}: {e.read()[:200]!r}")
-    return raw.decode("utf-8")
+    for attempt in range(tries):
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                raw = resp.read()
+                if resp.headers.get("Content-Encoding") == "gzip":
+                    raw = gzip.decompress(raw)
+            return raw.decode("utf-8")
+        except urllib.error.HTTPError as e:
+            if e.code < 500 or attempt == tries - 1:
+                raise FeedError(f"HTTP {e.code} for {url}: {e.read()[:200]!r}")
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+            if attempt == tries - 1:
+                raise FeedError(f"{e} for {url}")
+        time.sleep(2 * (attempt + 1))
+
+
+def fetch_json(path, params=None):
+    data = json.loads(fetch(path, params))
+    if isinstance(data, dict) and data.get("Success") is False:
+        raise FeedError(f"feed error: {data.get('Error')!r} (code {data.get('ErrorCode')}) for {path}")
+    return data
 
 
 def links(page, href_pattern):
@@ -61,22 +97,105 @@ def links(page, href_pattern):
 
 
 def leagues():
-    """The sport page shows only the top leagues; every match page lists all of
-    them in its footer, so merge the sport page with its first match page."""
-    league_href = r"/en/line/football/(\d+)-[a-z0-9-]+"
-    page = fetch("/en/line/football")
-    found = dict(links(page, league_href))
-    first = re.search(r'href="(/en/line/football/\d+-[a-z0-9-]+/\d+-[a-z0-9-]+)"', page)
-    if first:
-        for league_id, name in links(fetch(first.group(1)), league_href):
-            if not found.get(league_id):
-                found[league_id] = name
-    return list(found.items())
+    """Every football league with upcoming matches: [{LI, L, GC (match count)}, ...]."""
+    data = fetch_json("/service-api/LineFeed/GetChampsZip",
+                      {"sport": 1, "lng": "en", "country": COUNTRY, "partner": PARTNER, "gr": GROUP})
+    return data.get("Value") or []
 
 
-def matches(league_id):
+LIST_CAP = 50  # Get1x2_VZip returns at most 50 matches a call, whatever count asks for
+
+
+def league_matches(league_id):
+    """A league's upcoming matches, each with its kickoff (S, Unix UTC), teams, main odds
+    (E) and option count (EC). Only "Alternative Matches" leagues pass the 50 cap."""
+    data = fetch_json("/service-api/LineFeed/Get1x2_VZip", {
+        "sports": 1, "champs": league_id, "count": LIST_CAP, "lng": "en", "mode": 4,
+        "country": COUNTRY, "partner": PARTNER, "getEmpty": "true", "gr": GROUP})
+    return data.get("Value") or []
+
+
+def page_match_ids(league_id):
+    """Match ids (CI) linked from a league's server-rendered page, which lists every match."""
     page = fetch(f"/en/line/football/{league_id}")
-    return links(page, rf"/en/line/football/{league_id}-[a-z0-9-]+/(\d+)-([a-z0-9-]+)")
+    return [int(i) for i, slug, text in links(page, rf"/en/line/football/{league_id}-[a-z0-9-]+/(\d+)-([a-z0-9-]+)")]
+
+
+def match_header(event_id):
+    """A match in the list's shape from a 1 KB GetGameZip call: kickoff, teams, 1X2, option count."""
+    v = fetch_json("/service-api/LineFeed/GetGameZip", {
+        "id": event_id, "lng": "en", "partner": PARTNER, "gr": GROUP, "isSubGames": "true",
+        "GroupEvents": "true", "countevents": 1, "grMode": 4, "marketType": 1}).get("Value")
+    if not v:
+        raise FeedError(f"no game {event_id} in the LineFeed")
+    item = {k: v[k] for k in ("I", "CI", "S", "O1", "O2", "O1I", "O2I", "LI", "L", "EC") if k in v}
+    item["E"] = [{"G": g["G"], "T": o["T"], "C": o["C"]} for g in v.get("GE", []) for col in g["E"] for o in col]
+    item["SGC"] = len(v.get("SG") or [])
+    return item
+
+
+def all_matches(league_ids=None, workers=4, warn=None):
+    """Upcoming matches of every league (or of league_ids), sorted by kickoff. A league with
+    more than 50 matches gets the rest from its page, one small request per match."""
+    if league_ids is None:
+        wanted = leagues()
+    else:
+        wanted = [{"LI": i, "GC": None} for i in league_ids]
+    found, short = {}, []
+
+    def one(lg):
+        try:
+            return lg, league_matches(lg["LI"]), None
+        except FeedError as e:
+            return lg, [], e
+
+    def rest(league_id):
+        try:
+            return league_id, page_match_ids(league_id), None
+        except FeedError as e:
+            return league_id, [], e
+
+    def head(event_id):
+        try:
+            return event_id, match_header(event_id), None
+        except FeedError as e:
+            return event_id, None, e
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+        for lg, games, err in pool.map(one, wanted):
+            if err and warn:
+                warn(f"league {lg['LI']}: {err}")
+            for g in games:
+                found[g.get("CI") or g["I"]] = g
+            if len(games) >= LIST_CAP or (lg.get("GC") or 0) > len(games):
+                short.append(lg["LI"])
+        missing = []
+        for league_id, ids, err in pool.map(rest, short):
+            if err and warn:
+                warn(f"league {league_id} page: {err}")
+            missing += [i for i in ids if i not in found]
+        for event_id, item, err in pool.map(head, missing):
+            if item:
+                found[item.get("CI") or item["I"]] = item
+            elif warn:
+                warn(f"match {event_id}: {err}")
+    return sorted(found.values(), key=lambda g: (g.get("S", 0), g.get("L", ""), g.get("O1", "")))
+
+
+def zone(tz):
+    return dt.timezone(dt.timedelta(hours=tz))
+
+
+def zone_name(tz):
+    return "EAT" if tz == EAT else f"UTC{tz:+g}" if tz else "UTC"
+
+
+def when(ts, tz=EAT):
+    """'2026-12-19 15:30 EAT (12:30 UTC)'"""
+    utc = dt.datetime.fromtimestamp(ts, dt.timezone.utc)
+    if not tz:
+        return f"{utc:%Y-%m-%d %H:%M} UTC"
+    return f"{utc.astimezone(zone(tz)):%Y-%m-%d %H:%M} {zone_name(tz)} ({utc:%H:%M} UTC)"
 
 
 def live_matches():
@@ -91,14 +210,131 @@ TABS = {1: "All markets", 2: "Popular", 3: "Total", 4: "Handicap", 5: "Players",
 
 def game(event_id, live=False, market_type=1):
     feed = "LiveFeed" if live else "LineFeed"
-    data = json.loads(fetch(f"/service-api/{feed}/GetGameZip", {
+    data = fetch_json(f"/service-api/{feed}/GetGameZip", {
         "id": event_id, "lng": "en", "partner": PARTNER, "gr": GROUP,
         "isSubGames": "true", "GroupEvents": "true", "countevents": 2000,  # 250 cuts most markets off
         "grMode": 4, "marketType": market_type,
-    }))
-    if not data.get("Success"):
-        raise SystemExit(f"feed error: {data.get('Error')!r} (code {data.get('ErrorCode')})")
+    })
+    if not data.get("Value"):
+        raise FeedError(f"no game {event_id} in the {feed}")
     return data["Value"]
+
+
+# ---------------------------------------------------------------- snapshots
+
+GAME_KEYS = ("I", "CI", "S", "O1", "O2", "O1I", "O2I", "LI", "L", "PN", "TG", "TN", "EC", "MG")
+OUTCOME_KEYS = ("T", "C", "P", "CE", "PL")
+
+
+def slim(v):
+    """A game without the fields settlement and naming don't use."""
+    out = {k: v[k] for k in GAME_KEYS if k in v}
+    out["GE"] = [{"G": g["G"], **({"GS": g["GS"]} if "GS" in g else {}),
+                  "E": [[{k: o[k] for k in OUTCOME_KEYS if k in o} for o in col] for col in g.get("E", [])]}
+                 for g in v.get("GE", [])]
+    if v.get("SG"):
+        out["SG"] = [{k: sg[k] for k in ("I", "CI", "PN", "TG", "EC") if k in sg} for sg in v["SG"]]
+    return out
+
+
+def options(v):
+    return sum(len(col) for g in v.get("GE", []) for col in g.get("E", []))
+
+
+def snapshot(event_id, subgames=True):
+    """Every option of a pre-match game: the match and each of its sub-games (halves,
+    corners, cards, ...), with the time it was taken."""
+    v = game(event_id)
+    snap = {"saved_at": int(time.time()), "id": event_id, "game": slim(v), "subgames": []}
+    for sg in v.get("SG", []) if subgames else []:
+        try:
+            snap["subgames"].append(slim(game(sg["I"])))
+        except FeedError as e:
+            snap.setdefault("errors", []).append(str(e))
+    return snap
+
+
+def snap_options(snap):
+    return options(snap["game"]) + sum(options(sg) for sg in snap.get("subgames", []))
+
+
+def save_snapshot(snap, folder):
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, f"{snap['game'].get('CI') or snap['id']}.json.gz")
+    with gzip.open(path + ".tmp", "wt", encoding="utf-8") as f:
+        json.dump(snap, f, ensure_ascii=False, separators=(",", ":"))
+    os.replace(path + ".tmp", path)
+    return path
+
+
+def load_snapshot(path):
+    opener = gzip.open if path.endswith(".gz") else open
+    with opener(path, "rt", encoding="utf-8") as f:
+        data = json.load(f)
+    if "game" not in data:  # a bare GetGameZip answer or Value object
+        data = {"game": data.get("Value", data), "subgames": []}
+    return data
+
+
+def snapshot_files(paths):
+    files = []
+    for p in paths:
+        if os.path.isdir(p):
+            files += sorted(glob.glob(os.path.join(p, "*.json.gz")) + glob.glob(os.path.join(p, "*.json")))
+        else:
+            files.append(p)
+    return files
+
+
+# ---------------------------------------------------------------- results
+
+DAY = 86400
+
+
+HOUR = 3600
+
+
+def results(league_id, date_from, date_to):
+    """Finished matches of a league that started between two Unix times: score, statistics
+    and the real kickoff. The site takes whole hours only (HTTP 400 otherwise), at most two
+    days apart and not starting in the future, so the window is widened to whole hours and
+    the matches outside it are dropped."""
+    lo, hi = int(date_from) // HOUR * HOUR, -(-int(date_to) // HOUR) * HOUR
+    data = fetch_json("/service-api/result/web/api/v3/games", {
+        "champId": league_id, "dateFrom": lo, "dateTo": hi, "lng": "en", "ref": PARTNER})
+    return [it for it in data.get("items") or [] if date_from <= it.get("dateStart", date_from) < date_to]
+
+
+def same_match(v, item):
+    ids = v.get("O1I") in (item.get("opp1Ids") or []) and v.get("O2I") in (item.get("opp2Ids") or [])
+    names = (v.get("O1", "").lower(), v.get("O2", "").lower()) == (item.get("opp1", "").lower(), item.get("opp2", "").lower())
+    return ids or names
+
+
+def playing_minutes(item):
+    """How long a match of this format lasts at the least: the results give e-football
+    formats as matchInfos "3": "2x4" (two halves of 4 minutes); football is 90."""
+    m = re.fullmatch(r"(\d+)x(\d+)", str((item.get("matchInfos") or {}).get("3", "")))
+    return int(m[1]) * int(m[2]) if m else 90
+
+
+def find_result(v, cache):
+    """The results item for a snapshot's match, or (None, why). The results list a match
+    once it is over (matches in play were never seen there); a guard on its length stays."""
+    s = v.get("S", 0)
+    if s > time.time():
+        return None, f"not started (kickoff {when(s, 0)})"
+    start = (s // DAY - 1) * DAY          # midnight UTC the day before: one window per league and day
+    key = (v["LI"], start)
+    if key not in cache:
+        cache[key] = results(v["LI"], start, start + 2 * DAY)
+    found = [it for it in cache[key] if same_match(v, it) and abs(it.get("dateStart", 0) - s) <= DAY]
+    if not found:
+        return None, "no result yet"
+    item = min(found, key=lambda it: abs(it.get("dateStart", 0) - s))
+    if not item.get("status") and item.get("dateStart", 0) + playing_minutes(item) * 60 > time.time():
+        return None, "still being played"
+    return item, ""
 
 
 # The main markets, printed by default (checked against the site's names, see docs).
@@ -366,12 +602,149 @@ def print_game(v, timing=False, names=None, only=None):
         print(f"  {label} [CI {s.get('CI')}]")
 
 
+def print_matches(games, tz, as_json):
+    if as_json:
+        out = []
+        for g in games:
+            odds = {str(o["T"]): o["C"] for o in g.get("E", []) if o.get("G") == 1}
+            out.append({"id": g.get("CI"), "feed_id": g.get("I"), "kickoff": g.get("S"),
+                        "kickoff_utc": dt.datetime.fromtimestamp(g["S"], dt.timezone.utc).isoformat(),
+                        "league_id": g.get("LI"), "league": g.get("L"), "home": g.get("O1"), "away": g.get("O2"),
+                        "options": g.get("EC"), "subgames": g.get("SGC", 0),
+                        "1x2": [odds.get("1"), odds.get("2"), odds.get("3")]})
+        print(json.dumps(out, ensure_ascii=False, indent=1))
+        return
+    for g in games:
+        odds = {o["T"]: o["C"] for o in g.get("E", []) if o.get("G") == 1}
+        x12 = " ".join(f"{odds[t]:g}" if t in odds else "-" for t in (1, 2, 3))
+        subs = f" +{g['SGC']} sub-games" if g.get("SGC") else ""
+        print(f"{when(g['S'], tz)}  {g.get('CI') or g['I']}  {g.get('O1')} vs {g.get('O2')}  |  {g.get('L')}"
+              f"  |  1X2 {x12}  |  {g.get('EC', 0)} options{subs}")
+
+
+def pick(games, args):
+    """--date (a day in --tz) and --hours (kicking off within the next N hours)."""
+    if args.date:
+        day = dt.datetime.strptime(args.date, "%Y-%m-%d").replace(tzinfo=zone(args.tz))
+        lo, hi = day.timestamp(), (day + dt.timedelta(days=1)).timestamp()
+        games = [g for g in games if lo <= g.get("S", 0) < hi]
+    if args.hours is not None:
+        now = time.time()
+        games = [g for g in games if now <= g.get("S", 0) < now + args.hours * 3600]
+    return games
+
+
+def warn(msg):
+    print(f"warning: {msg}", file=sys.stderr)
+
+
+def run_snapshots(ids, folder, subgames, workers, skip_existing):
+    done = total = failed = 0
+
+    def one(event_id):
+        if skip_existing and os.path.exists(os.path.join(folder, f"{event_id}.json.gz")):
+            return event_id, None, "kept"
+        try:
+            snap = snapshot(event_id, subgames)
+            return event_id, snap, save_snapshot(snap, folder)
+        except FeedError as e:
+            return event_id, None, e
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+        for n, (event_id, snap, res) in enumerate(pool.map(one, ids), 1):
+            if snap is None:
+                failed += res != "kept"
+                print(f"[{n}/{len(ids)}] {event_id}: {res}")
+                continue
+            v, count = snap["game"], snap_options(snap)
+            done, total = done + 1, total + count
+            extra = f", {len(snap['errors'])} sub-games failed" if snap.get("errors") else ""
+            print(f"[{n}/{len(ids)}] {event_id} {v.get('O1')} vs {v.get('O2')}  {when(v['S'], 0)}  "
+                  f"{count} options ({options(v)} match + {len(snap['subgames'])} sub-games){extra}")
+    print(f"saved {done} matches, {total} options, in {folder}" + (f"; {failed} failed" if failed else ""))
+
+
+def option_label(names, row, v):
+    tpl = names.group(row["G"]) if names else None
+    otpl = tpl and tpl["M"].get(str(row["T"]))
+    if not otpl:
+        return f"G={row['G']} T={row['T']} P={row['P']}"
+    return f"{tpl['N']}: " + outcome_name(row["G"], row["T"], otpl, row["P"], "", v.get("O1", "^1^"), v.get("O2", "^2^"))
+
+
+def run_settle(args):
+    files = snapshot_files(args.paths)
+    if not files:
+        raise SystemExit("no snapshot files found")
+    if (args.score or args.goals) and len(files) > 1:
+        raise SystemExit("--score and --goals settle one snapshot at a time")
+    goals = settle.parse_goals(args.goals) if args.goals else None
+    names = Names() if args.show != "none" or args.json else None
+    cache, report, totals = {}, [], {}
+    for path in files:
+        snap = load_snapshot(path)
+        v = snap["game"]
+        head = f"{v.get('CI') or v.get('I')}  {v.get('O1')} vs {v.get('O2')}  ({v.get('L')})"
+        if args.score:
+            item = {"score": args.score, "dateStart": v.get("S"),
+                    "subGame": [{"title": t.split("=", 1)[0], "score": t.split("=", 1)[1]} for t in args.stat]}
+            why = ""
+        else:
+            try:
+                item, why = find_result(v, cache)
+            except FeedError as e:
+                item, why = None, str(e)
+        if item is None:
+            print(f"{head}\n  {why}")
+            report.append({"id": v.get("CI"), "home": v.get("O1"), "away": v.get("O2"), "status": why})
+            continue
+        try:
+            out = settle.settle_snapshot(snap, item, goals)
+        except ValueError as e:
+            raise SystemExit(str(e))
+        played = item.get("dateStart") or v["S"]
+        shift = (played - v["S"]) // 60
+        moved = f", played {when(played, args.tz)}" + (f" ({shift:+d} min)" if shift else "") if played != v["S"] else ""
+        print(f"{head}\n  kickoff {when(v['S'], args.tz)}{moved}  |  result {out['result']}"
+              + (f"  |  {item['status']}" if item.get("status") else ""))
+        if out["problem"]:
+            print(f"  not settled: {out['problem']}")
+            continue
+        counts = settle.summary(out["rows"])
+        for k, n in counts.items():
+            totals[k] = totals.get(k, 0) + n
+        print(f"  {len(out['rows'])} options: " + ", ".join(f"{counts[k]} {k}" for k in settle.SETTLED + (settle.OPEN,) if k in counts))
+        for row in out["rows"]:
+            if args.show == "all" or (args.show == "open" and row["status"] == settle.OPEN):
+                reason = f"  ({row['reason']})" if row["reason"] else ""
+                print(f"    [{row['game']}] {option_label(names, row, v)}  @ {row['C']}  -> {row['status']}{reason}")
+        if args.json:
+            for row in out["rows"]:
+                row["name"] = option_label(names, row, v)
+        report.append({"id": v.get("CI"), "home": v.get("O1"), "away": v.get("O2"), "league": v.get("L"),
+                       "kickoff": v["S"], "played": played, "result": out["result"], "counts": counts,
+                       "rows": out["rows"]})
+    if len(files) > 1:
+        settled = sum(1 for r in report if "rows" in r)
+        print(f"{len(files)} snapshots, {settled} with a result" + (": " if totals else "")
+              + ", ".join(f"{totals[k]} {k}" for k in settle.SETTLED + (settle.OPEN,) if k in totals))
+    if args.json:
+        with open(args.json, "w", encoding="utf-8") as f:
+            json.dump(report, f, ensure_ascii=False)
+        print(f"wrote {args.json}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("leagues")
-    p = sub.add_parser("matches")
-    p.add_argument("league_id", type=int)
+    sub.add_parser("leagues", help="every football league with upcoming matches")
+    p = sub.add_parser("matches", help="upcoming matches with kickoff, 1X2 and option counts")
+    p.add_argument("league_id", type=int, nargs="*", help="leagues (default: all)")
+    p.add_argument("--date", help="only matches kicking off on this day (YYYY-MM-DD, in --tz)")
+    p.add_argument("--hours", type=float, help="only matches kicking off within the next N hours")
+    p.add_argument("--tz", type=float, default=EAT, help="hours from UTC for kickoff times (default 3, EAT)")
+    p.add_argument("--json", action="store_true", help="print JSON")
+    p.add_argument("--workers", type=int, default=4, help="parallel requests (default 4)")
     sub.add_parser("live")
     p = sub.add_parser("game")
     p.add_argument("event_id", type=int)
@@ -386,14 +759,49 @@ def main():
     p = sub.add_parser("names", help="the site's names for market groups and their outcomes")
     p.add_argument("groups", type=int, nargs="+", metavar="G")
     p.add_argument("--short", action="store_true", help="the site's short names")
+    p = sub.add_parser("snapshot", help="save every option of matches (and their sub-games) for settling")
+    p.add_argument("event_id", type=int, nargs="*", help="match ids (CI) to save")
+    p.add_argument("--all", action="store_true", help="every upcoming match (or of --league / --date)")
+    p.add_argument("--league", type=int, action="append", default=[], help="with --all: only this league")
+    p.add_argument("--date", help="with --all: only matches kicking off on this day (YYYY-MM-DD, in --tz)")
+    p.add_argument("--hours", type=float, help="with --all: only matches kicking off within the next N hours")
+    p.add_argument("--tz", type=float, default=EAT, help="hours from UTC for --date (default 3, EAT)")
+    p.add_argument("--out", default="snapshots", help="folder for the snapshot files (default snapshots)")
+    p.add_argument("--no-subgames", action="store_true", help="only the match itself (one request per match)")
+    p.add_argument("--skip-existing", action="store_true", help="keep snapshots already saved")
+    p.add_argument("--workers", type=int, default=4, help="parallel requests (default 4)")
+    p = sub.add_parser("results", help="a league's finished matches with scores and statistics")
+    p.add_argument("league_id", type=int)
+    p.add_argument("--date", help="day the matches started (YYYY-MM-DD, in --tz; default today)")
+    p.add_argument("--tz", type=float, default=EAT, help="hours from UTC (default 3, EAT)")
+    p.add_argument("--stats", action="store_true", help="also print the statistics (corners, cards, ...)")
+    p = sub.add_parser("settle", help="settle every option of saved snapshots from the results")
+    p.add_argument("paths", nargs="+", help="snapshot files or folders")
+    p.add_argument("--show", choices=("none", "open", "all"), default="none",
+                   help="list the options: all, only the unsettled ones, or none (default)")
+    p.add_argument("--score", help='settle on this score instead of the site\'s result, e.g. "2:1 (1:0,1:1)"')
+    p.add_argument("--stat", action="append", default=[], metavar="TITLE=SCORE",
+                   help='with --score: a statistic, e.g. "Corners=7:1 (4:1,3:0)"')
+    p.add_argument("--goals", help="goal minutes in order, e.g. h12,a40,h90+2: settles the minute markets too")
+    p.add_argument("--tz", type=float, default=EAT, help="hours from UTC for kickoff times (default 3, EAT)")
+    p.add_argument("--json", help="also write every settled option to this JSON file")
     args = ap.parse_args()
+    try:
+        run(args)
+    except FeedError as e:
+        raise SystemExit(str(e))
 
+
+def run(args):
     if args.cmd == "leagues":
-        for league_id, name in leagues():
-            print(f"{league_id}\t{name}")
+        for lg in sorted(leagues(), key=lambda x: x.get("L", "")):
+            print(f"{lg['LI']}\t{lg.get('GC', 0)}\t{lg.get('L', '')}")
     elif args.cmd == "matches":
-        for match_id, slug, text in matches(args.league_id):
-            print(f"{match_id}\t{text[:90] or slug}")
+        games = pick(all_matches(args.league_id or None, args.workers, warn), args)
+        print_matches(games, args.tz, args.json)
+        if not args.json:
+            print(f"{len(games)} matches, {sum(g.get('EC', 0) for g in games)} options without sub-games",
+                  file=sys.stderr)
     elif args.cmd == "live":
         for league_id, match_id, slug, text in live_matches():
             print(f"{match_id}\tleague {league_id}\t{text[:90] or slug}")
@@ -407,6 +815,30 @@ def main():
             print(f"[{g}] {tpl['N']}")
             for t, otpl in sorted(tpl["M"].items(), key=lambda kv: int(kv[0])):
                 print(f"    {t}  {otpl['N']}  (template type {otpl.get('T')})")
+    elif args.cmd == "snapshot":
+        ids = list(args.event_id)
+        if args.all:
+            games = pick(all_matches(args.league or None, args.workers, warn), args)
+            ids += [g.get("CI") or g["I"] for g in games if g.get("S", 0) > time.time()]
+        if not ids:
+            raise SystemExit("give match ids, or --all")
+        run_snapshots(ids, args.out, not args.no_subgames, args.workers, args.skip_existing)
+    elif args.cmd == "results":
+        day = dt.datetime.strptime(args.date, "%Y-%m-%d") if args.date else dt.datetime.now(zone(args.tz))
+        start = day.replace(hour=0, minute=0, second=0, microsecond=0, tzinfo=zone(args.tz)).timestamp()
+        items = results(args.league_id, start, start + DAY)
+        for it in sorted(items, key=lambda it: it.get("dateStart", 0)):
+            extra = f"  |  {it['status']}" if it.get("status") else ""
+            extra += f"  |  {it['dopInfo']}" if it.get("dopInfo") else ""
+            print(f"{when(it.get('dateStart', 0), args.tz)}  {it.get('opp1')} vs {it.get('opp2')}  "
+                  f"{it.get('score')}{extra}")
+            if args.stats:
+                for sg in it.get("subGame") or []:
+                    if settle.parse_score(sg.get("score")):
+                        print(f"    {sg.get('title')}: {sg.get('score')}")
+        print(f"{len(items)} finished matches", file=sys.stderr)
+    elif args.cmd == "settle":
+        run_settle(args)
     else:
         v = game(args.event_id, args.live, args.tab)
         if args.json:
@@ -418,4 +850,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except BrokenPipeError:  # output piped into head and the like
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        sys.exit(1)

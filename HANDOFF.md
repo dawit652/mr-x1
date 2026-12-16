@@ -1,12 +1,17 @@
 # Handoff: 1xbet.et football endpoint discovery
 
 Status at 2026-12-16. Branch: `claude/eloquent-meitner-sf9egu`, continued on
-`claude/peaceful-bohr-6z1fwb` (sessions 2–6).
+`claude/peaceful-bohr-6z1fwb` (sessions 2–7).
 
 ## Goal
 
 Discover the 1xbet.et football API endpoints. The work started from the match page
 for Manchester City vs Bradford City, England League Cup, event 384802768.
+
+Session 7 widened it, at the user's request:
+- list every match, with an accurate kickoff time;
+- keep every odds option of every match (500+ where the site offers them);
+- settle every option from the result.
 
 ## Done (all verified against the live site)
 
@@ -15,9 +20,9 @@ for Manchester City vs Bradford City, England League Cup, event 384802768.
   `docs/1xbet-football-endpoints.md`.
 - The required feed params come from the public site config:
   `partner=232`, `gr=658` (`/bff-api/config/group/get?groups=b.core,d.core&lang=en`).
-- `tools/football_feed.py`: CLI with `leagues` (207), `matches <leagueId>`, `live`,
-  `game <id> [--live] [--json] [--timing] [--tab N] [--all] [--group G,G] [--short]`
-  and `names G ...`. Every command was tested.
+- `tools/football_feed.py`: CLI with `leagues` (241), `matches [leagueId ...]`, `live`,
+  `game <id> [--live] [--json] [--timing] [--tab N] [--all] [--group G,G] [--short]`,
+  `names G ...`, `snapshot`, `results` and `settle`. Every command was tested.
 - Sample response: `samples/GetGameZip_384802768.json`.
 - Market codes mapped from odds patterns: 1X2 (G=1), double chance (8), correct
   score (136, `P` = home + away/1000), goal N scorer (20),
@@ -80,31 +85,53 @@ for Manchester City vs Bradford City, England League Cup, event 384802768.
   site's meanings and says which rows changed. 33 more goal markets were named from the
   templates and checked against the odds (comebacks, leads, first goal & result, each
   team's longest spell without a goal, and others). "Still unmapped" is gone.
+- Session 7: all matches, kickoff times and settlement.
+  - **The list methods answer with `country=213`** (Ethiopia, the site's own country).
+    The 406 came from the cloud server's geo, 153. `leagues` gives 241 leagues and
+    `matches` all 2,289 upcoming matches with 944,375 options, sorted by kickoff and
+    shown in EAT and UTC. `Get1x2_VZip` stops at 50 matches and refuses every paging
+    parameter. The 10 "Alternative Matches" leagues past 50 are filled from their
+    HTML page and a 1 KB `GetGameZip` per missing match.
+  - **Results API**: `service-api/result/web/api/v3/games` gives the score by half,
+    statistics with halves (corners, yellow cards, shots, ...), the status and the
+    real kickoff (`dateStart`). Its windows must be whole hours, at most two days.
+    It covers normal, "Alternative Matches", e-football and virtual leagues.
+  - **Snapshots**: `snapshot` saves every option of a match and of each sub-game
+    (2,599 for Brentford–Newcastle).
+  - **Settlement**: `tools/settle.py` settles each option as win / lose / void /
+    half-win / half-lose, or leaves it unsettled with the reason. Unsettled means
+    goal minutes, goal order inside a half, players or other events are needed;
+    `--goals` takes real goal minutes. Rules cover every group seen in the
+    snapshots.
+    - Coverage: 72–95% of a big match's options; 99% of e-football and small
+      leagues.
+    - Checks: 13 hand-worked tests; a real result (Man City 5:0 Bradford); and
+      expected returns under each match's fitted goal model.
+    - This settled HT-FT 2858/2859 as "half-time result, then full-time double
+      chance".
+    - `docs/settlement.md` has all of it.
 
 ## Not done
 
-- The JSON list methods (`GetChampsZip`, `Get1x2_VZip`, `GetSportsShortZip`) exist
-  but return HTTP 406 even with the site's own params. The HTML pages cover the
-  same data, so this is optional. To fix it, ask the user for a browser HAR
-  capture. The site serves a JS-free page to automated clients, so use the user's
-  own browser capture rather than automating a browser.
+- Live lists (`LiveFeed/Get1x2_VZip`, `LiveFeed/GetChampsZip`) still return 406 with
+  `country=213`; the live HTML page gives the ids.
+- Player, card and penalty markets can't be settled from the results API: it has no
+  events. They stay unsettled unless the score decides them (a goalless match, say).
 
 ## Next steps, in order
 
-Naming is done: every group in the samples has the site's name. What is left is optional.
+All optional:
 
-1. Live-update WebSocket and the 406 list methods, both via a HAR capture from the
-   user's browser (DevTools, Network, Preserve log, reload a match page, Save all as
-   HAR). The site serves a JS-free page to automated clients, so don't automate a
-   browser.
-2. Two names that the odds don't follow cleanly: 11's 2858 / 2859 ("HT-FT 1/2 X",
-   "HT-FT 2/1 X") and 3009, whose prices fit "2nd-half result & 2nd-half total" better
-   than its name. The site's betting rules may settle them.
-3. The 103 groups named only in `docs/football-market-names.md` are mostly cards,
-   corners, penalties and players. The Corners and Cards sub-games (fetched by their `I`) give those events'
-   odds, as 281/283 showed, if anyone wants them checked.
+1. A source of match events (scorers, minutes, cards) would settle the player,
+   minute and card markets. The results' text-only sub-games ("Quick events",
+   "Players' stats") are worth a look.
+2. Live-update WebSocket, via a HAR capture from the user's browser (DevTools,
+   Network, Preserve log, reload a match page, Save all as HAR). The site serves a
+   JS-free page to automated clients, so don't automate a browser.
+3. 3009's prices fit "2nd-half result & 2nd-half total" better than its name; it is
+   settled by the name. The site's betting rules may settle it.
 
-The analysis scripts are not committed; the method is described in the doc.
+The analysis scripts are not committed; the method is described in the docs.
 
 ## What the next session needs
 

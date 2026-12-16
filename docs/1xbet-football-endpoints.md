@@ -1,24 +1,31 @@
 # 1xbet.et football API endpoints: findings
 
-Last updated 2026-12-15. Every endpoint marked "verified" was called successfully on that date.
+Last updated 2026-12-16. Every endpoint marked "verified" was called successfully on that date.
 
 ## Working pipeline
 
 ```
-/en/line/football                     (HTML)  top leagues + link to a match page
-/en/line/football/{matchUrl}          (HTML)  footer lists all ~207 football leagues
-/en/line/football/{leagueId}-{slug}   (HTML)  upcoming matches of one league, with ids
+/service-api/LineFeed/GetChampsZip    (JSON)  every football league, with its match count (country=213)
+/service-api/LineFeed/Get1x2_VZip     (JSON)  a league's matches: kickoff, teams, 1X2, option count (max 50)
+/en/line/football/{leagueId}          (HTML)  every match id of a league (for leagues past 50)
 /en/live/football                     (HTML)  football matches in play, with ids
 /service-api/LineFeed/GetGameZip      (JSON)  one pre-match game: all markets and odds
 /service-api/LiveFeed/GetGameZip      (JSON)  one live game: odds + score + clock
+/service-api/result/web/api/v3/games  (JSON)  finished matches: score by half, statistics, real kickoff
 ```
 
-`tools/football_feed.py` wraps all of this (standard library only):
+`tools/football_feed.py` wraps all of this (standard library only). Settlement is in
+`tools/settle.py`, described in [settlement.md](settlement.md):
 
 ```bash
-python3 tools/football_feed.py leagues          # 207 lines: id <tab> name
+python3 tools/football_feed.py leagues          # 241 lines: id <tab> matches <tab> name
+python3 tools/football_feed.py matches          # all 2,289 upcoming matches, by kickoff (EAT and UTC)
 python3 tools/football_feed.py matches 105759   # England. Championship
+python3 tools/football_feed.py matches --date 2026-12-19 --tz 0   # one day, kickoff in UTC
 python3 tools/football_feed.py live
+python3 tools/football_feed.py snapshot --all --out snaps         # every option of every match, sub-games too
+python3 tools/football_feed.py results 119237 --date 2026-12-15 --stats
+python3 tools/football_feed.py settle snaps --json settled.json
 python3 tools/football_feed.py game 399952743
 python3 tools/football_feed.py game 399952743 --timing   # adds goal-timing markets
 python3 tools/football_feed.py game 399952743 --tab 12     # one market tab (Result + Total)
@@ -54,6 +61,77 @@ The site's JS builds feed params with these names: `ref`, `partner`, `lng`,
 `country`, `fcountry`, `whence`, `gr`, `group`, `groupId`.
 
 ## Verified endpoints
+
+### League and match lists: `GetChampsZip`, `Get1x2_VZip` (verified 2026-12-16)
+
+Both answer only with the site's own country, `country=213` (Ethiopia). Any other
+country, the cloud server's own geo 153 included, or a missing `country`, gives HTTP 406.
+
+```bash
+curl -s --compressed 'https://1xbet.et/service-api/LineFeed/GetChampsZip?sport=1&lng=en&country=213&partner=232&gr=658'
+curl -s --compressed 'https://1xbet.et/service-api/LineFeed/Get1x2_VZip?sports=1&champs=88637&count=50&lng=en&mode=4&country=213&partner=232&getEmpty=true&gr=658'
+```
+
+- `GetChampsZip`: 241 football leagues, each with `LI` (id), `L` (name), `GC` (number of
+  matches), `SI`/`SN` (sport), `CI`, `CHIMG`.
+- `Get1x2_VZip`: one league's matches in kickoff order, as list items:
+  - `I`, `CI`, `S` (kickoff, Unix UTC);
+  - `O1`/`O2` and `O1I`/`O2I` (teams and team ids), `L`/`LI`;
+  - `E` (the main outcomes, with `G`), `AE`, `WP` (win probabilities);
+  - `EC` (option count of the match), `SGC` (number of sub-games), `MIS` (round, venue).
+- It returns 50 matches at most, whatever `count` asks for. Every paging parameter tried
+  gives 406: `tf`, `tz`, `skip`, `offset`, `page`, `from`, `start`, `partOfDay`,
+  `dateFrom`, `gameNumber`, `virtualSports`, `cyberFlag`, `antisports`. `champs` takes
+  one league at a time.
+- Only the 10 "Alternative Matches" leagues pass 50 (up to 117 matches). Their HTML page
+  lists every match id. `GetGameZip` with `countevents=1` (about 1 KB) then gives each
+  missing match's kickoff, teams, 1X2, `EC` and `SG`. Every `SG` entry has its own `EC`.
+- `GetSportsShortZip?sports=1&...&country=213` also answers (46 sports).
+- On 2026-12-16 the lists gave 2,289 matches with 944,375 options. 10 matches were
+  listed without odds (betting not open yet).
+- The list's `EC` counts the match only. A sub-game's options are in its `SG` entry or
+  its own `GetGameZip`.
+
+### Results: `result/web/api/v3/games` (verified 2026-12-16)
+
+```bash
+curl -s --compressed 'https://1xbet.et/service-api/result/web/api/v3/games?champId=119237&dateFrom=1797292800&dateTo=1797465600&lng=en&ref=232'
+```
+
+- `champId` is the league `LI`. `dateFrom`/`dateTo` are Unix seconds and must fall on
+  **whole hours**. A time off the hour gives HTTP 400, and so do:
+  - a window longer than 2 days;
+  - a window starting in the future (it may end in the future);
+  - adding `gr` or `country`.
+- `items`: one per finished match.
+  - `id` (the results' own id, not the feed `I`), `champId`, `champName`;
+  - `opp1`/`opp2` and `opp1Ids`/`opp2Ids` (the feed's `O1I`/`O2I`);
+  - `dateStart`: the real kickoff;
+  - `score`, `status` (e.g. "Match canceled"), `dopInfo` ("5 Matches" on specials over
+    several matches);
+  - `subGame` `[{title, score}]`, `countSubGame`, `matchInfos`.
+- `score` is "2:1 (1:0,1:1)" or "10:11(4:4,6:7)": the final score, then each period.
+  Periods 3–4 are extra time, so "2:1 (0:1,1:0,0:0,1:0)" was 1:1 after 90 minutes. A
+  cancelled match reads "0:0 (0:0)" with status "Match canceled".
+- `subGame` statistics come as scores with halves: Corners, Yellow Cards, Shots On
+  Target, Offsides, Fouls, Posts and Crossbars, Substitutions, Goal kicks, Throw-ins,
+  Shots Towards The Goal, VAR Checks.
+- Others are text only: Alternative Outcomes, Accumulator Outcomes, Quick events,
+  Players' stats, Duel between Players, Medical Team.
+- Coverage checked:
+  - normal leagues;
+  - "Alternative Matches" leagues, under their own `champId`;
+  - multi-match specials ("Home - Away"), under the cup's `champId`;
+  - e-football (FC 26 eSports Battle: 82 matches in two days in one league), with
+    halves, about 25 minutes after kickoff;
+  - virtual leagues (Virtual eComp).
+
+### Kickoff times
+
+- `S` is the scheduled kickoff in Unix seconds UTC. The site shows it in EAT (UTC+3);
+  the tool prints both: "2026-12-19 15:30 EAT (12:30 UTC)".
+- The results' `dateStart` is the real kickoff, which can differ. Man City–Bradford was
+  listed at 20:00 UTC and kicked off at 19:45 UTC. `settle` prints both.
 
 ### HTML pages (ids for leagues and matches)
 
@@ -439,26 +517,21 @@ groups, and `--short` uses the site's short names. `names G ...` prints a group'
 
 ## Not working (HTTP 406)
 
-These return `feed/NotAcceptableException`. The methods do exist: a made-up method
-name returns 404 instead. They still fail with the site's own `partner=232&gr=658`
-plus every variant tried (`country=153`, `tf`/`tz`, `whence`/`fcountry`, `gr=285`,
-`ref=`):
+These return `feed/NotAcceptableException`, also with `country=213`:
 
-- `LineFeed/GetChampsZip?sport=1&...`: league list
-- `LineFeed/Get1x2_VZip?sports=1&...` or `?champs={leagueId}`: match lists with main odds
-- `LineFeed/GetSportsShortZip?sports=1&...`: sports tree
+- `LiveFeed/Get1x2_VZip` and `LiveFeed/GetChampsZip`: the live lists. The live HTML
+  page gives the ids instead.
+- `LineFeed/Get1x2_VZip` with any parameter beyond those above (see the list section).
 
-The HTML pages above already cover the same data (league ids and match ids), so these
-aren't needed for the pipeline. To make them work, get the exact request (query and
-headers) from a browser capture: DevTools → Network → Keep log → reload → right-click
-→ **Save all as HAR (sanitized)**.
+Before 2026-12-16 every list method failed for want of `country=213`: the cloud server's
+own geo is 153, and the site sends its own country, not the visitor's.
 
 ## Still to do
 
 - Check whether live odds updates are pushed over a WebSocket (browser capture,
   Socket tab).
-- Get the list methods under "Not working" to answer, from the same capture. This is
-  optional: the HTML pages already give the league and match ids.
+- Settle player, card and penalty markets from a source of match events. The results
+  API gives none, so these stay unsettled (see settlement.md).
 
 ## UI text dictionaries (verified)
 
