@@ -96,39 +96,59 @@ Session 7 widened it, at the user's request:
     statistics with halves (corners, yellow cards, shots, ...), the status and the
     real kickoff (`dateStart`). Its windows must be whole hours, at most two days.
     It covers normal, "Alternative Matches", e-football and virtual leagues.
-  - **Snapshots**: `snapshot` saves every option of a match and of each sub-game
-    (2,599 for Brentford–Newcastle).
+  - **Snapshots**: `snapshot --all` saved 2,293 matches with about 1.78 million
+    options (matches 949,198, sub-games 829,873). 882 matches have 500 or more
+    options, 212 have 2,000 or more (Napoli–Fiorentina 5,333). The rest are e-football,
+    virtual, Alternative Matches and small leagues, where the site offers fewer.
+    `countevents` is now 10000: 2000 cut the "Players' stats" sub-games of 14 big
+    matches.
+  - **Rate limit**: after about 9,000 requests in 17 minutes the site answered HTTP
+    429; later it did so after a few dozen. The tool spaces requests (`--gap`, default
+    1 s), backs off on 429 and keeps complete snapshots over failed ones.
+  - **Match events**: the odds feed's `SGI` is a statistics id, and
+    `service-api/statisticfeed/api/v1/Game?id={SGI}` lists a finished match's goals
+    (minute, scorer, assist, own goals), yellow cards and lineups. Snapshots now keep
+    `SGI`; `settle` fetches the events and uses them when their goals add up to the
+    result.
   - **Settlement**: `tools/settle.py` settles each option as win / lose / void /
-    half-win / half-lose, or leaves it unsettled with the reason. Unsettled means
-    goal minutes, goal order inside a half, players or other events are needed;
-    `--goals` takes real goal minutes. Rules cover every group seen in the
-    snapshots.
-    - Coverage: 72–95% of a big match's options; 99% of e-football and small
-      leagues.
-    - Checks: 13 hand-worked tests; a real result (Man City 5:0 Bradford); and
-      expected returns under each match's fitted goal model.
-    - This settled HT-FT 2858/2859 as "half-time result, then full-time double
-      chance".
+    half-win / half-lose, or leaves it unsettled with the reason. Rules cover every
+    group seen in the snapshots. With the events, goal minutes and order are exact
+    and the goal, assist and card markets of players settle; a player who didn't play
+    is void. Cup ties are decided by extra-time goals.
+    - Coverage on all 2,293 snapshots with a made-up 2:1: 84.1% from the results
+      alone, 96.5% with match events. What's left needs per-player shots and fouls,
+      corner minutes, penalties, other matches (multi-match specials) or in-play
+      timing.
+    - Checks: 23 hand-worked tests; real results (Man City 5:0 Bradford, 11
+      e-football matches checked option by option); the statistics feed's goals
+      against the half scores of seven matches; expected returns under each match's
+      fitted goal model.
+    - Readings from the odds: HT-FT 2858/2859 is "half-time result, then full-time
+      double chance"; "Win In Interval" (9936, 9126) counts goals a to b; "Team Wins"
+      (101) includes extra time and penalties.
     - `docs/settlement.md` has all of it.
 
 ## Not done
 
 - Live lists (`LiveFeed/Get1x2_VZip`, `LiveFeed/GetChampsZip`) still return 406 with
   `country=213`; the live HTML page gives the ids.
-- Player, card and penalty markets can't be settled from the results API: it has no
-  events. They stay unsettled unless the score decides them (a goalless match, say).
+- Penalties, goal kinds and per-player shots, fouls and tackles: neither the results
+  nor the statistics feed's events give them. Red cards are known as counts only.
+- A player who came on as a substitute is left unsettled outside the "Including
+  Substitutions" markets: the site's betting rules decide that, and they weren't read.
 
 ## Next steps, in order
 
 All optional:
 
-1. A source of match events (scorers, minutes, cards) would settle the player,
-   minute and card markets. The results' text-only sub-games ("Quick events",
-   "Players' stats") are worth a look.
-2. Live-update WebSocket, via a HAR capture from the user's browser (DevTools,
+1. Read the site's betting rules (`restcore/api/External/v1/Polybet/...` in the site
+   script) for substitutes, own goals in goalscorer markets and void players.
+2. Find the statistics feed's event types for penalties and red cards, and an
+   endpoint with per-player statistics (shots, fouls).
+3. Live-update WebSocket, via a HAR capture from the user's browser (DevTools,
    Network, Preserve log, reload a match page, Save all as HAR). The site serves a
    JS-free page to automated clients, so don't automate a browser.
-3. 3009's prices fit "2nd-half result & 2nd-half total" better than its name; it is
+4. 3009's prices fit "2nd-half result & 2nd-half total" better than its name; it is
    settled by the name. The site's betting rules may settle it.
 
 The analysis scripts are not committed; the method is described in the docs.

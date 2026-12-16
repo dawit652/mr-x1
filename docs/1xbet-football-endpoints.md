@@ -12,6 +12,7 @@ Last updated 2026-12-16. Every endpoint marked "verified" was called successfull
 /service-api/LineFeed/GetGameZip      (JSON)  one pre-match game: all markets and odds
 /service-api/LiveFeed/GetGameZip      (JSON)  one live game: odds + score + clock
 /service-api/result/web/api/v3/games  (JSON)  finished matches: score by half, statistics, real kickoff
+/service-api/statisticfeed/api/v1/Game (JSON) one match by statistics id (SGI): goals, cards, lineups
 ```
 
 `tools/football_feed.py` wraps all of this (standard library only). Settlement is in
@@ -126,6 +127,47 @@ curl -s --compressed 'https://1xbet.et/service-api/result/web/api/v3/games?champ
     halves, about 25 minutes after kickoff;
   - virtual leagues (Virtual eComp).
 
+### Match events: `statisticfeed/api/v1/Game` (verified 2026-12-16)
+
+```
+GET /service-api/statisticfeed/api/v1/Game?id={SGI}&lng=en&ref=232
+```
+
+- `SGI` is a 24-hex-digit statistics id. `GetGameZip` gives it for most real matches:
+  Premier League, J-League, Indonesia's Super League, Italy's Primavera, Iran's
+  Azadegan League. It is missing for e-football, virtual matches and some small leagues
+  (Ethiopia's Higher League). `HLU: true` marks a match with lineups.
+- The answer has `teams` (with `clId`, the odds feed's team id `O1I`/`O2I`), `players`
+  (`id` to `name`), `gameShorts` (both teams' recent and next matches, with their
+  statistics ids and scores) and `entity`, the match itself:
+  - `status` 3 when finished (1 before kickoff), `score1`/`score2`, `periods` with type 1
+    (first half), 3 (second half) and 0 (result).
+  - `teamId1`/`teamId2`: map them to home and away through `teams[].clId`.
+  - `periodEvent`: per half, the events in order, each with `minute` ("35'", "45+2'",
+    "90+4'"), `type`, `player`, `assistants`, `teamId` and `note`:
+
+    | `type` | Event | `teamId` | `assistants` |
+    |---|---|---|---|
+    | 1 | goal (note "Goal") | the scorer's team | the assisting player |
+    | 7 | own goal (note "Own goal") | the team it counted for | none |
+    | 3 | yellow card (note "Yellow card - Foul", ...) | the player's team | none |
+    | 2 | substitution | the team | `player` came on, `assistants` went off |
+
+    Other types (red card, penalty) did not appear in the matches read.
+  - `lineUps`: per team, type 1 "Lineup" (the starting eleven), type 2 "Substitutions"
+    (the bench) and type 3 "Coach".
+  - `redCards1`/`redCards2`, `yellowCards1`/`yellowCards2`, `corners1`/`corners2`.
+  - `gameStatistic`: "Match", "Half", "Half", each a list of statistics (xG, possession,
+    shots, shots on target, corners, yellow cards, ...).
+- The odds feed shortens player names: "Yeremy Pino" for "Yeremy Jesus Pino Santos".
+  `settle` matches a name when every word of the shorter is in the longer (or the same
+  surname and first initial), within the player's team.
+- On seven finished Premier League, Europa League and League Cup matches, every goal
+  list added up to the half scores. Own goals sit under the team they helped, with the
+  other team's player.
+- `result1xzone/web/api/v1/game?gameId=...` answered `{"count":0}` for football; it
+  serves the site's own virtual games.
+
 ### Kickoff times
 
 - `S` is the scheduled kickoff in Unix seconds UTC. The site shows it in EAT (UTC+3);
@@ -164,9 +206,11 @@ curl -s --compressed 'https://1xbet.et/service-api/LineFeed/GetGameZip?id=399952
 Keep `grMode=4`: `grMode=2` renumbers the groups, so the `G` codes here no longer apply.
 
 The site rate-limits. After one tool run had made about 9,000 requests in 17 minutes
-with 4 workers, further requests got HTTP 429 with an empty body. The tool now defaults
-to 2 workers. On 429 every worker pauses for `Retry-After`, or 30 s doubling each time,
-up to 4 retries.
+with 4 workers, further requests got HTTP 429 with an empty body. Some hours later it
+answered 429 after a few dozen requests, even at one request every 1.5 s. The tool
+keeps `--gap` seconds between the starts of two requests, whatever the workers
+(default 1), and defaults to 2 workers. On 429 every worker pauses for `Retry-After`,
+or 30 s doubling each time, up to 4 retries.
 
 `marketType` picks one of the site's market tabs. The tab names and ids come from the
 match page's server-rendered HTML, which shows them as filter buttons with outcome
@@ -541,8 +585,9 @@ own geo is 153, and the site sends its own country, not the visitor's.
 
 - Check whether live odds updates are pushed over a WebSocket (browser capture,
   Socket tab).
-- Settle player, card and penalty markets from a source of match events. The results
-  API gives none, so these stay unsettled (see settlement.md).
+- Find how the statistics feed marks penalties and red cards (event types other than 1,
+  2, 3 and 7), and whether a finished match's statistics id can be found without a
+  snapshot. Per-player shots, fouls and tackles may be in another statistics endpoint.
 
 ## UI text dictionaries (verified)
 

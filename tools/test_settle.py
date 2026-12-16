@@ -252,10 +252,12 @@ class Others(unittest.TestCase):
 # 2:1 with the match events: Mateta (home) at 23', Mbeumo (away) at 50', then an own goal
 # by Maguire (away) for home at 88'
 EVENTS = {
-    "goals": [{"team": 0, "half": 0, "minute": 23, "player": "Jean-Philippe Mateta", "own": False,
+    "goals": [{"team": 0, "half": 0, "minute": 23, "added": 0, "player": "Jean-Philippe Mateta", "own": False,
                "assists": ["Dario Osorio"]},
-              {"team": 1, "half": 1, "minute": 50, "player": "Bryan Mbeumo", "own": False, "assists": []},
-              {"team": 0, "half": 1, "minute": 88, "player": "Harry Maguire", "own": True, "assists": []}],
+              {"team": 1, "half": 1, "minute": 50, "added": 0, "player": "Bryan Mbeumo", "own": False,
+               "assists": []},
+              {"team": 0, "half": 1, "minute": 88, "added": 0, "player": "Harry Maguire", "own": True,
+               "assists": []}],
     "cards": [{"team": 0, "half": 0, "minute": 14, "player": "Yeremy Jesus Pino Santos", "red": False},
               {"team": 1, "half": 1, "minute": 61, "player": "Bryan Mbeumo", "red": False}],
     "squads": {0: {"started": ["Jean-Philippe Mateta", "Dario Osorio", "Yeremy Jesus Pino Santos"],
@@ -311,6 +313,32 @@ class MatchEvents(unittest.TestCase):
         self.assertEqual(with_events(9400, 10177, 1.035, tg="Yellow Cards"), S.WIN)  # 1st card by 35'
         with self.assertRaises(ValueError):                                          # don't add up
             S.Result({"score": "1:1 (1:0,0:1)"}, events=EVENTS)
+
+    def test_match_markets_from_events(self):
+        self.assertEqual(with_events(61, 576, tg=""), S.WIN)            # an own goal
+        self.assertEqual(with_events(61, 577, tg=""), S.LOSE)
+        self.assertEqual(with_events(158, 965, tg=""), S.LOSE)          # no substitute scored
+        self.assertEqual(with_events(800, 1553, tg=""), S.WIN)          # no injury-time goal
+        self.assertEqual(with_events(10103, 520, tg=""), S.LOSE)        # nobody sent off
+        self.assertEqual(with_events(10099, 10392, tg=""), S.LOSE)      # sending off and no penalty
+        self.assertEqual(with_events(10101, 10396, tg=""), S.OPEN)      # penalty or sending off: penalties
+        self.assertEqual(with_events(104, 822, 3, tg=""), S.WIN)        # goal 3: an own goal
+        self.assertEqual(with_events(104, 819, 3, tg=""), S.LOSE)       # ... so not a header
+        self.assertEqual(with_events(104, 819, 1, tg=""), S.OPEN)
+        self.assertEqual(with_events(2468, 2870, name="Jean-Philippe Mateta", team=1, tg=""), S.WIN)
+        self.assertEqual(with_events(8029, 7073, name="Jean-Philippe Mateta", team=1, tg=""), S.OPEN)  # own goal
+        self.assertEqual(with_events(8031, 7074, name="Bryan Mbeumo", team=2, tg=""), S.WIN)
+        self.assertEqual(settle({"score": "1:0 (1:0,0:0)"}, 10103, 520), S.OPEN)   # no events: unknown
+
+    def test_players_without_a_team_and_pairs(self):
+        self.assertEqual(with_events(11142, 15619, name="Bryan Mbeumo"), S.WIN)          # found in the away squad
+        self.assertEqual(with_events(9224, 9686, name="Yeremy Pino/Bryan Mbeumo"), S.WIN)  # either scores
+        self.assertEqual(with_events(9224, 9687, name="Yeremy Pino/Dario Osorio"), S.WIN)
+        self.assertEqual(with_events(11558, 16617, name="Bryan Mbeumo/J. Mateta"), S.WIN)  # first goal
+        self.assertEqual(with_events(11116, 16614, name="Yeremy Pino/Dario Osorio"), S.WIN)  # an assist
+        self.assertEqual(with_events(11557, 16616, name="Yeremy Pino/Harry Maguire"), S.LOSE)
+        self.assertEqual(with_events(9224, 9686, name="Yeremy Pino/Karl Darlow"), S.OPEN)  # one didn't play
+        self.assertEqual(with_events(9224, 9686, name="Dean Henderson/Karl Darlow"), S.VOID)
 
 
 if __name__ == "__main__":
