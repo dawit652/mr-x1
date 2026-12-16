@@ -114,15 +114,27 @@ Session 7 widened it, at the user's request:
     half-win / half-lose, or leaves it unsettled with the reason. Rules cover every
     group seen in the snapshots. With the events, goal minutes and order are exact
     and the goal, assist and card markets of players settle; a player who didn't play
-    is void. Cup ties are decided by extra-time goals.
-    - Coverage on all 2,293 snapshots with a made-up 2:1: 84.1% from the results
-      alone, 96.5% with match events. What's left needs per-player shots and fouls,
-      corner minutes, penalties, other matches (multi-match specials) or in-play
-      timing.
-    - Checks: 23 hand-worked tests; real results (Man City 5:0 Bradford, 11
-      e-football matches checked option by option); the statistics feed's goals
-      against the half scores of seven matches; expected returns under each match's
-      fitted goal model.
+    is void.
+    - **Cup scores**: a four-period score is the halves, extra time and the shoot-out
+      (1:0 or 0:1 for its winner). "2:1 (0:1,1:0,0:0,1:0)" is 1:1, a goalless extra
+      time and a home win on penalties. Two Copa del Rey results show it: their
+      "Extra-Time" sub-game is 0:0 and "Penalty Shootout" 4:2 / 0:2. Earlier sessions
+      read periods 3–4 as two extra-time halves; that is fixed. "To qualify" and
+      "Team Wins" use the shoot-out's winner.
+    - Durations (time in the lead, level, longest spell without a goal) settle from
+      the events' goal minutes, allowing for whole minutes and up to 15 minutes of
+      added time a half. A card in the first 5 minutes settles from the card minutes.
+    - Accumulators (2410, 2476, 2478, 2484, 2486) settle on the result's "Accumulator
+      Outcomes" line, and performance points (2390, 2392, 2480) on its "Alternative
+      Outcomes" line.
+    - Coverage on all 2,293 snapshots (1,784,497 options) with a made-up 2:1: 83.9%
+      from the results alone, 96.5% with match events. What's left needs per-player
+      shots and fouls (the site has no football endpoint for them), corner minutes,
+      penalties, other matches (multi-match specials) or in-play timing.
+    - Checks: 26 hand-worked tests; real results (Man City 5:0 Bradford; 22
+      e-football matches, 98.1% settled, one checked option by option); the statistics
+      feed's goals against the half scores of seven matches; expected returns under
+      each match's fitted goal model.
     - Readings from the odds: HT-FT 2858/2859 is "half-time result, then full-time
       double chance"; "Win In Interval" (9936, 9126) counts goals a to b; "Team Wins"
       (101) includes extra time and penalties.
@@ -133,7 +145,10 @@ Session 7 widened it, at the user's request:
 - Live lists (`LiveFeed/Get1x2_VZip`, `LiveFeed/GetChampsZip`) still return 406 with
   `country=213`; the live HTML page gives the ids.
 - Penalties, goal kinds and per-player shots, fouls and tackles: neither the results
-  nor the statistics feed's events give them. Red cards are known as counts only.
+  nor the statistics feed's events give them, and the site's scripts call no football
+  endpoint with per-player statistics. Red cards are known as counts only.
+- The site's betting rules page (`/en/information/rules`) is drawn by script; the
+  server sends no rule text, so the rules weren't read.
 - A player who came on as a substitute is left unsettled outside the "Including
   Substitutions" markets: the site's betting rules decide that, and they weren't read.
 
@@ -141,10 +156,11 @@ Session 7 widened it, at the user's request:
 
 All optional:
 
-1. Read the site's betting rules (`restcore/api/External/v1/Polybet/...` in the site
-   script) for substitutes, own goals in goalscorer markets and void players.
-2. Find the statistics feed's event types for penalties and red cards, and an
-   endpoint with per-player statistics (shots, fouls).
+1. Read the site's betting rules for substitutes, own goals in goalscorer markets and
+   void players. The rules page is drawn by script, and the `Polybet` endpoints belong
+   to a prediction product. The text may come from a CMS call in the page's script;
+   `/web-api/information/rulesmenu` is the only other rules path seen.
+2. Find the statistics feed's event types for penalties and red cards.
 3. Live-update WebSocket, via a HAR capture from the user's browser (DevTools,
    Network, Preserve log, reload a match page, Save all as HAR). The site serves a
    JS-free page to automated clients, so don't automate a browser.

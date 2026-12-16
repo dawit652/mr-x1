@@ -179,11 +179,15 @@ class Others(unittest.TestCase):
         self.assertEqual(settle({"score": "0:0 (0:0,0:0)"}, 11142, 15619, tg=ps), S.LOSE)  # no team given
 
     def test_player_markets_with_extra_time(self):
-        item = {"score": "1:0 (0:0,0:0,0:0,1:0)"}           # 0:0 after 90, home scored in extra time
+        item = {"score": "1:0 (0:0,0:0,1:0,0:0)"}           # 0:0 after 90, home scored in extra time
         self.assertEqual(settle(item, 11568, 16650, 0.5, tg="Players' stats", team=1), S.LOSE)
         self.assertEqual(settle(item, 11568, 16650, 0.5, tg="Player stats (including extra time)", team=1),
                          S.OPEN)
         self.assertEqual(settle(item, 10534, 14029, 2.5), S.WIN)            # home through, under 2.5 in 90'
+        pens = {"score": "1:0 (0:0,0:0,0:0,1:0)"}           # 0:0 after extra time, home won on penalties
+        self.assertEqual(settle(pens, 11568, 16650, 0.5, tg="Player stats (including extra time)", team=1),
+                         S.LOSE)                             # the shoot-out isn't a goal
+        self.assertEqual(settle(pens, 10534, 14029, 2.5), S.WIN)
 
     def test_first_goalscorer_position_needs_a_goalless_match(self):
         self.assertEqual(settle({"score": "0:0 (0:0,0:0)"}, 8103, 7177), S.LOSE)
@@ -191,10 +195,21 @@ class Others(unittest.TestCase):
         self.assertEqual(settle(CITY, 8103, 7177), S.OPEN)
 
     def test_cup_ties(self):
-        et = {"score": "2:1 (0:1,1:0,0:0,1:0)"}             # Antequera 2:1 Villarreal after extra time
-        self.assertEqual(settle(et, 100, 794), S.WIN)        # to qualify: extra time decided it
+        # Antequera - Villarreal (Copa del Rey): 1:1 after 90 minutes, no goal in extra time,
+        # Antequera won the shoot-out; the score counts it as a fourth period, 1:0
+        et = {"score": "2:1 (0:1,1:0,0:0,1:0)", "subGame": [{"title": "Extra-Time", "score": "0:0 (0:0,0:0)"},
+                                                             {"title": "Penalty Shootout", "score": "4:2 (4:2)"}]}
+        self.assertEqual(settle(et, 100, 794), S.WIN)        # to qualify: won the shoot-out
+        self.assertEqual(settle(et, 100, 795), S.LOSE)
         self.assertEqual(settle(et, 8587, 4722), S.WIN)      # extra time - yes
-        self.assertEqual(settle(et, 101, 401), S.WIN)        # team wins, extra time included
+        self.assertEqual(settle(et, 101, 401), S.WIN)        # team wins, extra time and penalties included
+        self.assertEqual(settle(et, 101, 402), S.LOSE)
+        self.assertEqual(settle({**et, "subGame": [{"title": "Penalty Shootout", "score": "2:4 (2:4)"}]},
+                                100, 794), S.OPEN)           # the figures contradict each other
+        self.assertEqual(settle({"score": "3:1 (1:1,0:0,2:0,0:0)"}, 100, 794), S.WIN)  # won in extra time
+        self.assertEqual(settle({"score": "3:2 (1:1,0:0,1:1,1:0)"}, 100, 794), S.WIN)  # 1:1 in extra time, pens
+        self.assertEqual(settle({"score": "3:1 (1:1,0:0,1:0,1:0)"}, 100, 794), S.OPEN)  # pens after a won ET?
+        self.assertEqual(settle({"score": "2:1 (1:1,0:0,1:0)"}, 100, 794), S.OPEN)  # extra time or penalties?
         self.assertEqual(settle(et, 10537, 14047), S.WIN)    # home through and a draw in regular time
         self.assertEqual(settle(et, 10537, 14049), S.LOSE)
         self.assertEqual(settle(et, 10539, 14059), S.WIN)    # home was losing and went through
@@ -212,6 +227,40 @@ class Others(unittest.TestCase):
         self.assertEqual(settle(no_et, 100, 794), S.OPEN)    # maybe a second leg
         self.assertEqual(settle({"score": "1:1 (1:0,0:1)"}, 101, 402), S.OPEN)  # straight to penalties
         self.assertEqual(settle({"score": "5:4 (1:0,0:1,0:0,0:0,4:3)"}, 100, 794), S.OPEN)
+
+    def test_accumulators_and_performance_points(self):
+        # Manchester City 5:0 Bradford City: 8 corners, 1 card (a red: no yellow card)
+        city = {"score": "5:0 (2:0,3:0)", "subGame": [
+            {"title": "Corners", "score": "7:1 (4:1,3:0)"}, {"title": "Yellow Cards", "score": "0:0 (0:0,0:0)"},
+            {"title": "Accumulator Outcomes", "score": "Goals: 5 Corners: 8 Cards: 1"},
+            {"title": "Alternative Outcomes", "score": "Match total: 84 pts. Performance Team 1: 76 pts. "
+             "Performance Team 2: -7 pts. Cards Team 1: 0 pts. Cards Team 2: 25 pts. Points for the first "
+             "5 mins: 13 pts.     Match Score: 10 pts.    Corners: 3 pts.    Cards: 0 pts."}]}
+        acc, alt = "Accumulator Outcomes", "Alternative Outcomes"
+        self.assertEqual(settle(city, 2478, 2888, 250.1, tg=acc), S.LOSE)     # under 2.5 goals, under 10 corners
+        self.assertEqual(settle(city, 2478, 2891, 250.1, tg=acc), S.WIN)      # over 2.5, under 10
+        self.assertEqual(settle(city, 2478, 2892, 250.1012, tg=acc), S.LOSE)  # over 2.5, 10-12
+        self.assertEqual(settle(city, 2476, 2882, 250.04, tg=acc), S.WIN)     # over 2.5 goals, under 4 cards
+        self.assertEqual(settle(city, 2410, 2783, 1000.04, tg=acc), S.WIN)    # under 10 corners, under 4 cards
+        self.assertEqual(settle(city, 2410, 2801, 1012.0406, tg=acc), S.LOSE)  # 10-12 corners, 4-6 cards
+        self.assertEqual(settle(city, 2484, 2903, 10.004, tg=acc), S.WIN)     # W1, under 10, under 4
+        self.assertEqual(settle(city, 2484, 2912, 10.004, tg=acc), S.LOSE)    # X ...
+        self.assertEqual(settle(city, 2484, 2905, 1012.0406, tg=acc), S.LOSE)
+        self.assertEqual(settle(city, 2486, 6140, 25055.025, tg=acc), S.LOSE)  # over 2.5 cards: 1
+        self.assertEqual(settle(city, 2390, 2760, 51, tg=alt), S.WIN)          # home 76 points: 51 or more
+        self.assertEqual(settle(city, 2390, 2759, 41.05, tg=alt), S.LOSE)      # 41-50
+        self.assertEqual(settle(city, 2392, 2762, 0.01, tg=alt), S.OPEN)       # away -7: below 0-10
+        self.assertEqual(settle(city, 2480, 2898, 81.09, tg=alt), S.WIN)       # 84 in 81-90
+        self.assertEqual(settle(city, 2480, 2899, 101, tg=alt), S.LOSE)
+        barca = {"score": "0:3 (0:3,0:0)", "subGame": [{"title": "Accumulator Outcomes",
+                                                         "score": "Goals: 3 Corners: 12 Cards: 6"}]}
+        self.assertEqual(settle(barca, 2486, 6140, 25085.055, tg=acc), S.WIN)  # over 2.5, 8.5 and 5.5
+        # Antequera - Villarreal went to penalties: the line's goals (3) count the shoot-out
+        pens = {"score": "2:1 (0:1,1:0,0:0,1:0)", "subGame": [{"title": "Accumulator Outcomes",
+                                                                "score": "Goals: 3 Corners: 8 Cards: 5"}]}
+        self.assertEqual(settle(pens, 2478, 2891, 250.1, tg=acc), S.OPEN)
+        self.assertEqual(settle(pens, 2410, 2784, 1000.0406, tg=acc), S.WIN)  # under 10 corners, 4-6 cards
+        self.assertEqual(settle({"score": "1:1 (1:0,0:1)"}, 2410, 2784, 1000.0406, tg=acc), S.OPEN)  # no line
 
     def test_goal_intervals_and_first_goal(self):
         two_two = {"score": "2:2 (2:0,0:2)"}                 # home, home, away, away
@@ -329,6 +378,33 @@ class MatchEvents(unittest.TestCase):
         self.assertEqual(with_events(8029, 7073, name="Jean-Philippe Mateta", team=1, tg=""), S.OPEN)  # own goal
         self.assertEqual(with_events(8031, 7074, name="Bryan Mbeumo", team=2, tg=""), S.WIN)
         self.assertEqual(settle({"score": "1:0 (1:0,0:0)"}, 10103, 520), S.OPEN)   # no events: unknown
+
+    def test_durations_from_goal_minutes(self):
+        # 0-23 level, 23-50 home ahead, 50-88 level, 88-90 home ahead: home leads 28 to 61
+        # minutes (whole minutes, up to 15 of added time a half), level 59 to 62
+        self.assertEqual(with_events(10041, 1029, 18.5, tg=""), S.WIN)    # home leads over 18.5
+        self.assertEqual(with_events(10041, 1030, 18.5, tg=""), S.LOSE)
+        self.assertEqual(with_events(10041, 1029, 30.5, tg=""), S.OPEN)   # too close to tell
+        self.assertEqual(with_events(10041, 1029, 65.5, tg=""), S.LOSE)
+        self.assertEqual(with_events(10042, 1032, 0.5, tg=""), S.WIN)     # away never leads
+        self.assertEqual(with_events(10043, 1033, 38.5, tg=""), S.WIN)    # level over 38.5
+        self.assertEqual(with_events(10043, 1034, 65.5, tg=""), S.WIN)
+        self.assertEqual(with_events(10043, 1033, 60.5, tg=""), S.OPEN)
+        # home's longest spell without a goal: 23-88, 63 to 82 minutes; away's 0-50, 48 to 66
+        self.assertEqual(with_events(10204, 13109, 58.5, tg=""), S.LOSE)
+        self.assertEqual(with_events(10204, 13110, 58.5, tg=""), S.WIN)
+        self.assertEqual(with_events(10204, 13109, 85.5, tg=""), S.WIN)
+        self.assertEqual(with_events(10204, 13109, 73.5, tg=""), S.OPEN)
+        self.assertEqual(with_events(10204, 13113, 73.5, tg=""), S.WIN)
+        self.assertEqual(with_events(10204, 13113, 45.5, tg=""), S.LOSE)
+        self.assertEqual(settle(WITH_EVENTS, 10041, 1029, 18.5), S.OPEN)  # no events: no minutes
+
+    def test_first_five_minutes(self):
+        self.assertEqual(with_events(2382, 2745, tg="First To Happen"), S.LOSE)   # first card at 14'
+        self.assertEqual(with_events(2382, 2746, tg="First To Happen"), S.WIN)
+        self.assertEqual(with_events(2382, 2741, tg="First To Happen"), S.LOSE)   # first goal at 23'
+        self.assertEqual(with_events(2382, 2747, tg="First To Happen"), S.OPEN)   # penalties aren't marked
+        self.assertEqual(settle(WITH_EVENTS, 2382, 2745, tg="First To Happen"), S.OPEN)
 
     def test_players_without_a_team_and_pairs(self):
         self.assertEqual(with_events(11142, 15619, name="Bryan Mbeumo"), S.WIN)          # found in the away squad

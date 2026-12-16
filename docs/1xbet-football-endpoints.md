@@ -112,13 +112,31 @@ curl -s --compressed 'https://1xbet.et/service-api/result/web/api/v3/games?champ
     several matches);
   - `subGame` `[{title, score}]`, `countSubGame`, `matchInfos`.
 - `score` is "2:1 (1:0,1:1)" or "10:11(4:4,6:7)": the final score, then each period.
-  Periods 3–4 are extra time, so "2:1 (0:1,1:0,0:0,1:0)" was 1:1 after 90 minutes. A
-  cancelled match reads "0:0 (0:0)" with status "Match canceled".
+  A cancelled match reads "0:0 (0:0)" with status "Match canceled".
+- After extra time the periods are the halves, extra time (one period), and the penalty
+  shoot-out as 1:0 or 0:1 for its winner. The final score counts the shoot-out too.
+  Antequera–Villarreal "2:1 (0:1,1:0,0:0,1:0)" was 1:1, then 0:0 in extra time, and
+  Antequera won on penalties. Its sub-games say the same: "Extra-Time" 0:0 (0:0,0:0) and
+  "Penalty Shootout" 4:2 (4:2). Cartagena–Sevilla "1:2 (0:1,1:0,0:0,0:1)" had
+  "Penalty Shootout" 0:2. Extra-time statistics have their own titles, e.g.
+  "Corners. Extra-Time".
 - `subGame` statistics come as scores with halves: Corners, Yellow Cards, Shots On
   Target, Offsides, Fouls, Posts and Crossbars, Substitutions, Goal kicks, Throw-ins,
-  Shots Towards The Goal, VAR Checks.
-- Others are text only: Alternative Outcomes, Accumulator Outcomes, Quick events,
-  Players' stats, Duel between Players, Medical Team.
+  Shots Towards The Goal, VAR Checks, Saves, Medical Team. Ball Possession is one
+  figure, e.g. "34:66 (34:66)".
+- Others are text only:
+  - "Accumulator Outcomes": "Goals: 5 Corners: 8 Cards: 1". Corners are regular
+    time's. Cards count red cards too (City–Bradford: 1, with no yellow card). Goals
+    count extra time and the shoot-out (Antequera–Villarreal: 3).
+  - "Alternative Outcomes": the site's performance points, "Match total: 84 pts.
+    Performance Team 1: 76 pts. Performance Team 2: -7 pts. Cards Team 1: 0 pts. Cards
+    Team 2: 25 pts. Points for the first 5 mins: 13 pts. ...". A team's points can be
+    negative.
+  - "Players' stats": just the score, "5-0".
+  - "Duel between Players (Goals)": each player's goals and who didn't start, e.g. "0 -
+    Ayyoub Bouaddi 0 - Will Swan Player not in the starting lineup : Elliot Anderson".
+    The pre-match feed lists these sub-games with no options.
+  - "Quick events": a score, its meaning unknown.
 - Coverage checked:
   - normal leagues;
   - "Alternative Matches" leagues, under their own `champId`;
@@ -587,7 +605,12 @@ own geo is 153, and the site sends its own country, not the visitor's.
   Socket tab).
 - Find how the statistics feed marks penalties and red cards (event types other than 1,
   2, 3 and 7), and whether a finished match's statistics id can be found without a
-  snapshot. Per-player shots, fouls and tackles may be in another statistics endpoint.
+  snapshot.
+- Per-player shots, fouls and tackles: the site's scripts call no such endpoint for
+  football. The statistics feed's player endpoints are cricket's (`CricketPlayerDetailed`,
+  `CricketTopPlayers`) and league tables (`TopChamp/TopPlayers`, `TopChamp/LineUps`).
+- See how a match decided in extra time without penalties, or one that went straight to
+  penalties, writes its score: only shoot-outs after a goalless extra time were seen.
 
 ## UI text dictionaries (verified)
 

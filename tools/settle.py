@@ -208,6 +208,42 @@ class Period:
         return least, most
 
 
+ADDED_TIME = 15  # the most minutes a half's added time is taken to add, for the timing markets
+TOO_CLOSE = "too close to the line for whole goal minutes and unknown added time"
+
+
+def spells(period):
+    """The match as spells between goals, (score, fewest minutes, most minutes), when
+    every goal's minute is known (from the match events); else None. A goal in minute m
+    came after m-1 and by m; a spell that runs over a half's end gains its added time,
+    0 to ADDED_TIME minutes. Only for the whole match."""
+    if period.label != "match":
+        return None
+    goals = []
+    for h, a, first, last, _ in period.blocks:
+        if h + a and first != last:
+            return None
+        goals += [(first, 0)] * h + [(first, 1)] * a
+    out, score, start = [], (0, 0), (0, 0)
+    for minute, team in goals + [(None, None)]:
+        end = (90, 90) if minute is None else (minute - 1, minute)
+        ends = sum(1 for half_end in (45, 90) if start[0] <= half_end <= end[1])
+        out.append((score, max(0, end[0] - start[1]), end[1] - start[0] + ADDED_TIME * ends))
+        if minute is not None:
+            score = (score[0] + 1, score[1]) if team == 0 else (score[0], score[1] + 1)
+            start = end
+    return out
+
+
+def time_under(least, most, p):
+    """Whether a time of least to most minutes is under p."""
+    if most < p:
+        return True
+    if least > p:
+        return False
+    raise Unsettled(TOO_CLOSE)
+
+
 def inside(rng, lo, hi):
     """Whether minutes rng lie in lo..hi: True, False, or None when they straddle it."""
     if rng is None:
@@ -679,6 +715,14 @@ def no_events(x, p):
     raise Unsettled(NO_EVENTS)
 
 
+def card_in_first5(x):
+    """A card (yellow or red) in minutes 1-5, from the match events' card minutes."""
+    ev = x.result.events if x.result else None
+    if ev is None or ev.cards is None:
+        raise Unsettled(NO_EVENTS)
+    return any(c["minute"] <= 5 for c in ev.cards)
+
+
 def sent_off(x, team=None):
     """A player (of team 0 home, 1 away) was sent off in regular time, from the events'
     red card count."""
@@ -879,6 +923,102 @@ def order_market(fn):
 
 
 TOTAL = lambda x: x.h + x.a  # noqa: E731
+
+# -- the result's text lines: accumulator figures and performance points
+def text_figures(x, title):
+    """The figures of one of the result's text lines, e.g. "Goals: 5 Corners: 8 Cards: 1"
+    or "Match total: 84 pts. Performance Team 1: 76 pts. ..." -> {"goals": 5, ...}."""
+    text = (x.result.texts if x.result else {}).get(title)
+    if not text:
+        raise Unsettled(f"the result has no '{title}' figures")
+    return {k.strip().lower(): int(v) for k, v in re.findall(r"([A-Za-z][A-Za-z0-9 ]*?)\s*:\s*(-?\d+)", text)}
+
+
+def accumulator_figure(x, what):
+    """Goals, corners or cards as the result's "Accumulator Outcomes" line counts them
+    (its cards count red ones too). Without that line, goals are the score's and corners
+    the Corners figures'; the line's goals count extra time and the shoot-out, so a match
+    that went beyond 90 minutes is only settled when they agree with the score."""
+    try:
+        figures = text_figures(x, "accumulator outcomes")
+    except Unsettled:
+        figures = {}
+    goals = x.match.h + x.match.a
+    if what in figures:
+        if what == "goals" and figures[what] != goals:
+            raise Unsettled("the accumulator's goals count extra time, which the bands may not")
+        return figures[what]
+    if what == "goals":
+        return goals
+    if what == "corners" and "corners" in x.stats:
+        return x.stats["corners"].h + x.stats["corners"].a
+    raise Unsettled("needs the result's accumulator figures (its cards count red ones too)")
+
+
+def accumulator_band(code, kind):
+    """One band of an accumulator line from its digits: "1012" -> (10, 12) for a range;
+    "1000" -> (10,), "10" -> (10,) and "0040" -> (4,) (tenths) for fewer or more than."""
+    if kind == "-":
+        if len(code) == 4 and 0 < int(code[2:]) and int(code[:2]) <= int(code[2:]):
+            return int(code[:2]), int(code[2:])
+    elif len(code) <= 2:
+        return (int(code),)
+    elif len(code) == 4 and code[2:] == "00":
+        return (int(code[:2]),)
+    elif len(code) == 4 and code[:2] == "00" and int(code[2:]) % 10 == 0:
+        return (int(code[2:]) // 10,)
+    raise Unsettled(f"can't read the line {code!r}")
+
+
+def accumulator_market(what, kinds, result=None):
+    """Two figures (goals, corners, cards) each fewer than (<), within (-) or more than
+    (>) their band, after a 1X2 result if given. A line 250.1012 is under/over 2.5 goals
+    and 10-12 corners; 1012.0406 is 10-12 corners and 4-6 cards; 10.004 is 10 corners,
+    4 cards."""
+    def f(x, p):
+        if result is not None and (0 if x.h > x.a else 1 if x.h == x.a else 2) != result:
+            return False
+        whole, frac = f"{p:.4f}".split(".")
+        bands = [(int(whole) / 100,) if what[0] == "goals" else accumulator_band(whole, kinds[0]),
+                 accumulator_band(frac, kinds[1])]
+        if what[0] == "goals" and bands[0][0] % 1 != 0.5:
+            raise Unsettled(f"can't read the goal line {p}")
+        held = []
+        for name, kind, band in zip(what, kinds, bands):
+            n = accumulator_figure(x, name)
+            held.append(n < band[0] if kind == "<" else n > band[-1] if kind == ">" else band[0] <= n <= band[1])
+        return all(held)
+    return f
+
+
+def accumulator_over3(x, p):
+    """More than G goals, C corners and K cards: 25085.035 is 2.5, 8.5 and 3.5."""
+    whole, frac = f"{p:.3f}".split(".")
+    lines = (int(whole[:-3]) / 10, int(whole[-3:]) / 10, int(frac) / 10)
+    if any(v % 1 != 0.5 for v in lines):
+        raise Unsettled(f"can't read the lines {p}")
+    return all(accumulator_figure(x, k) > v for k, v in zip(("goals", "corners", "cards"), lines))
+
+
+def performance(key, more=False):
+    """The site's performance points (its "Alternative Outcomes" line) in a band: from
+    11.02 is 11 to 20 points, 0.05 is 0 to 50; with more, P or more."""
+    def f(x, p):
+        figures = text_figures(x, "alternative outcomes")
+        if key not in figures:
+            raise Unsettled(f"the result's performance points have no '{key}'")
+        n = figures[key]
+        if more:
+            return n >= round(p)
+        lo, hi = int(p), round((p - int(p)) * 1000)
+        if n < 0 and lo == 0:
+            raise Unsettled("a negative score below the lowest band: the site's rules decide")
+        return lo <= n <= hi
+    return f
+
+
+ORDER_2484 = ["<<", "<>", "--", "><", ">>", "<-", "-<", "->", ">-"]   # T 2903.. after W1, X, W2
+
 
 RULES = {
     # ---- result, totals, handicaps
@@ -1198,7 +1338,8 @@ RULES = {
     2430: {2817: lambda x, p: in_window(x, 1, *span(p))},
     9886: {11990: lambda x, p: btts(x), 12006: lambda x, p: min(x.h, x.a) >= p},
     2382: {2741: lambda x, p: x.first5(x.match), 2743: lambda x, p: x.first5(stat(x, "corners")),
-           **dict.fromkeys((2745, 2746, 2747, 2748), lambda x, p: known(None, NO_EVENTS)),
+           2745: lambda x, p: card_in_first5(x),
+           **dict.fromkeys((2747, 2748), lambda x, p: known(None, NO_EVENTS)),
            3601: lambda x, p: x.none_in_first5()},
     # ---- goal kinds and players: decided only when nobody (or too few) scored
     61: {576: or_events(lambda x, p, ev: any(g["own"] for g in ev.goals), zero_goals(TOTAL, True))},
@@ -1235,6 +1376,21 @@ RULES = {
     # the draw, so it counts extra time and penalties
     101: {401: lambda x, p: x.match_winner() == 0, 402: lambda x, p: x.match_winner() == 1},
     # ---- more result and goal markets
+    # ---- accumulators on the result's own goals, corners and cards
+    2478: {t: accumulator_market(("goals", "corners"), k) for t, k in
+           zip(range(2888, 2894), ("<<", "<-", "<>", "><", ">-", ">>"))},
+    2476: {t: accumulator_market(("goals", "cards"), k) for t, k in
+           zip(range(2879, 2885), ("<<", "<-", "<>", "><", ">-", ">>"))},
+    2410: {t: accumulator_market(("corners", "cards"), k) for t, k in
+           zip((2783, 2784, 2785, 2786, 2787, 2788, 2800, 2801, 2802),
+               ("<<", "<-", "<>", "><", ">-", ">>", "-<", "--", "->"))},
+    2484: {2903 + 9 * r + i: accumulator_market(("corners", "cards"), k, r)
+           for r in range(3) for i, k in enumerate(ORDER_2484)},
+    2486: {6140: accumulator_over3},
+    # ---- the site's performance points
+    2390: {2759: performance("performance team 1"), 2760: performance("performance team 1", True)},
+    2392: {2762: performance("performance team 2"), 2763: performance("performance team 2", True)},
+    2480: {2898: performance("match total"), 2899: performance("match total", True)},
     2280: {2537: lambda x, p: x.h > x.a and x.a == 0, 2538: lambda x, p: x.h > x.a and x.a > 0,
            2539: lambda x, p: x.a > x.h and x.h == 0, 2540: lambda x, p: x.a > x.h and x.h > 0,
            2541: lambda x, p: TOTAL(x) == 0, 2542: lambda x, p: x.h == x.a and btts(x)},
@@ -1362,7 +1518,7 @@ NO_SIDES = {
     9418: {10285: 10284, 10287: 10286, 10289: 10288, 10291: 10290, 10293: 10292, 10295: 10294,
            10297: 10296, 10299: 10298, 10301: 10300, 10303: 10302, 10305: 10304, 10307: 10306},
     9427: {10355: 10354, 10357: 10356}, 2460: {2861: 2860}, 2428: {2816: 2815}, 2430: {2818: 2817},
-    9886: {11991: 11990, 12007: 12006}, 2382: {2742: 2741, 2744: 2743},
+    9886: {11991: 11990, 12007: 12006}, 2382: {2742: 2741, 2744: 2743, 2746: 2745},
     11: {3528: 3527, 3530: 3529, 4865: 4864, 4867: 4866}, 8099: {7174: 7173}, 8101: {7176: 7175},
     880: {2342: 2341, 2344: 2343, 2346: 2345, 2348: 2347, 2350: 2349, 2352: 2351}, 9: {215: 178},
     2468: {5238: 5237}, 2470: {5240: 5239}, 117: {4875: 4874, 5448: 5447}, 2464: {8777: 8776},
@@ -1390,9 +1546,8 @@ NOT_SETTLEABLE = {
     **dict.fromkeys((367, 369, 2724, 2726, 1091, 9240, 3081, 361, 377, 8227),
                     "a multi-match special: needs every match's figures"),
     **dict.fromkeys((2398, 2402, 2404, 2406), "needs card minutes, which the results don't give"),
-    **dict.fromkeys((2410, 2476, 2484, 8991, 8993),
+    **dict.fromkeys((8991, 8993, 8995, 8997, 8999, 9009, 906),
                     "a combination with cards, players or events the results don't give"),
-    **dict.fromkeys((2390, 2392, 2480), "needs the site's performance points, which the results don't give"),
     **dict.fromkeys((830, 7807, 9394, 9399, 2750, 3559, 3561, 1032, 10044, 10045),
                     "an in-play market: needs the moment it was offered"),
 }
@@ -1411,36 +1566,36 @@ class Context:
         return {score(o.get("P", 0)) for col in self.group.get("E", []) for o in col if o["T"] == t}
 
     def extra_time(self):
-        """(home, away) goals in extra time; None when none was played. Only the plain
-        four-period score (two halves, two extra halves) is trusted."""
-        r = self.result
-        if not r.periods or len(r.periods) == 2:
-            return None
-        if len(r.periods) != 4 or tuple(map(sum, zip(*r.periods))) != tuple(r.total):
-            raise Unsettled(f"can't read extra time from the result {r.text!r}")
-        return tuple(map(sum, zip(*r.periods[2:])))
+        """(home, away) goals in extra time; None when none was played."""
+        return self.result.overtime()[0]
 
     def qualifier(self):
-        """Who went through: known when extra time decided it (extra time is only played
-        at a level tie, so its goals decide it, first leg or not), else unknown."""
-        et = self.extra_time()
-        if et and et[0] != et[1]:
+        """Who went through: known when extra time was played (only at a level tie, first
+        leg or not): its winner, or at a level extra time the shoot-out's; else unknown."""
+        et, pens = self.result.overtime()
+        if et is not None and et[0] != et[1]:
             return 0 if et[0] > et[1] else 1
+        if et is not None and pens is not None:
+            return pens
         raise Unsettled("needs the tie's outcome (other leg or penalties)")
 
     def match_winner(self):
         """Who won the match with extra time and penalties: the regular-time winner when no
-        extra time was played; the extra-time winner when it decided both the match and
-        the tie; else it needs the penalties."""
+        extra time was played; else, for a single match level after 90 minutes, the
+        extra-time winner or the shoot-out's. Extra time after a decided 90 minutes is a
+        second leg's, where who won is left to the tie."""
         if not self.result.periods:
             raise Unsettled("needs the score of each half")
-        et = self.extra_time()
-        if et is None:
-            if self.match.h != self.match.a:
-                return 0 if self.match.h > self.match.a else 1
-        elif et[0] != et[1] and (self.result.total[0] > self.result.total[1]) == (et[0] > et[1]) \
-                and self.result.total[0] != self.result.total[1]:
+        et, pens = self.result.overtime()
+        h, a = self.match.h, self.match.a
+        if et is None and h != a:
+            return 0 if h > a else 1
+        if et is not None and h != a:
+            raise Unsettled("a second leg's extra time: needs the tie's outcome")
+        if et is not None and et[0] != et[1]:
             return 0 if et[0] > et[1] else 1
+        if et is not None and pens is not None:
+            return pens
         raise Unsettled("needs the penalty shoot-out")
 
     def clock(self, team, p, over):
@@ -1489,24 +1644,44 @@ class Context:
         raise Unsettled(NO_MINUTES)
 
     def never_leads(self, team, p):
-        """Minutes in the lead under p: settled only when the team never leads (0 minutes)."""
+        """Minutes in the lead under p: 0 when the team never leads; else from the goal
+        minutes, when the match events give them."""
         if p > 0 and not led_by(self, team):
             return True
-        raise Unsettled(NO_MINUTES)
+        sp = spells(self.s)
+        if sp is None:
+            raise Unsettled(NO_MINUTES)
+        ahead = [(least, most) for (h, a), least, most in sp if (h - a if team == 0 else a - h) > 0]
+        return time_under(sum(t[0] for t in ahead), sum(t[1] for t in ahead), p)
 
     def level_long(self, p):
-        """Minutes level over p: 90 at 0:0; at least 45 when the first goal is after half-time."""
+        """Minutes level over p: 90 at 0:0; at least 45 when the first goal is after
+        half-time; else from the goal minutes, when the match events give them."""
         if self.h + self.a == 0:
             return over(90, p)
         if self.s.halves and self.s.kth_half(1) == 1 and p < 45:
             return True
-        raise Unsettled(NO_MINUTES)
+        sp = spells(self.s)
+        if sp is None:
+            raise Unsettled(NO_MINUTES)
+        level = [(least, most) for (h, a), least, most in sp if h == a]
+        return not time_under(sum(t[0] for t in level), sum(t[1] for t in level), p)
 
     def spell_under(self, team, p):
-        """Longest spell without a goal of team under p minutes: 90 when it never scores."""
+        """Longest spell without a goal of team under p minutes: 90 when it never scores;
+        else from the goal minutes, when the match events give them."""
         if self.s.count(team) == 0:
             return over(p, 90)
-        raise Unsettled(NO_MINUTES)
+        sp = spells(self.s)
+        if sp is None:
+            raise Unsettled(NO_MINUTES)
+        gaps, least, most = [], 0, 0           # spells joined between the team's goals
+        for i, ((h, a), lo, hi) in enumerate(sp):
+            least, most = least + lo, most + hi
+            if i + 1 == len(sp) or sp[i + 1][0][team] > (h, a)[team]:
+                gaps.append((least, most))
+                least = most = 0
+        return time_under(max(g[0] for g in gaps), max(g[1] for g in gaps), p)
 
     def product(self, team):
         """Multi corner: the 1st half's count times the 2nd half's."""
@@ -1518,17 +1693,23 @@ class Context:
         least, most = period.window(None, 1, 5)
         if least or not most:
             return bool(least)
-        raise Unsettled(NO_MINUTES)
+        raise Unsettled(NO_MINUTES if period.label in MATCH_LABELS else
+                        f"needs the minutes of the {period.label}, which the results don't give")
 
     def none_in_first5(self):
-        """No goal, corner, card or penalty in minutes 1-5: lost once a goal or a corner
-        is known to have come, else it needs the cards and penalties."""
+        """No goal, corner, card or penalty in minutes 1-5: lost once a goal, a corner or
+        a card is known to have come, else it needs the penalties."""
         for figures in (lambda: self.match, lambda: stat(self, "corners")):
             try:
                 if self.first5(figures()):
                     return False
             except Unsettled:
                 pass
+        try:
+            if card_in_first5(self):
+                return False
+        except Unsettled:
+            pass
         raise Unsettled(NO_EVENTS)
 
 
@@ -1557,7 +1738,12 @@ def settle_outcome(g, t, p, x):
     try:
         r = rule(x, p or 0)
     except Unsettled as e:
-        return OPEN, str(e)
+        why = str(e)
+        if x.s is not None and x.s.label not in MATCH_LABELS and why in (NO_MINUTES, TOO_CLOSE, NO_ORDER):
+            what = x.s.label.lower()   # a statistic: its minutes, not the goals'
+            why = f"needs the minutes of the {what}, which the results don't give" if why != NO_ORDER else \
+                f"needs the order of the {what} inside a half, which the results don't give"
+        return OPEN, why
     except Void as e:
         return VOID, str(e)
     if isinstance(r, bool):
@@ -1565,11 +1751,15 @@ def settle_outcome(g, t, p, x):
     return r, ""
 
 
+MATCH_LABELS = {"match", "1st half", "2nd half", "match with extra time"}
+
+
 # ---------------------------------------------------------------- results
 
-# Sub-games whose markets are on the match's own goals (who scores, what comes first):
-# the results have no figures under these titles, so they settle on the match.
-ON_MATCH_GOALS = {"players' stats", "first to happen"}
+# Sub-games whose markets are on the match's own goals (who scores, what comes first), or
+# on the result's text lines (accumulator figures, performance points): the results have
+# no score under these titles, so they settle on the match.
+ON_MATCH_GOALS = {"players' stats", "first to happen", "accumulator outcomes", "alternative outcomes"}
 # ... and these on its goals with extra time included
 WITH_EXTRA_TIME = {"player stats (including extra time)"}
 
@@ -1644,12 +1834,15 @@ class Result:
             if self.match.halves not in (None, exact.halves) or (exact.h, exact.a) != (self.match.h, self.match.a):
                 raise ValueError(f"goal minutes {goals} don't add up to the result {self.text!r}")
             self.match = exact
-        self.stats = {}
+        self.stats, self.texts = {}, {}
         for sg in item.get("subGame") or []:
             p = parse_score(sg.get("score"))
             title = (sg.get("title") or "").strip().lower()
+            self.texts[title] = sg.get("score") or ""
             if p and p[1] and len(p[1]) >= 2:
                 self.stats[title] = Period.from_halves(title, p[1][:2])
+            elif p and not title.startswith("duel"):   # e.g. the penalty shoot-out, "4:2 (4:2)"
+                self.stats[title] = Period.from_total(title, p[0])
         # the cards' minutes, when the events have them and agree with the result's count
         if self.events is not None and self.events.cards is not None and "yellow cards" in self.stats:
             exact = Period.from_goals("yellow cards", [(c["team"], c["minute"]) for c in self.events.cards
@@ -1660,6 +1853,32 @@ class Result:
     @property
     def text(self):
         return self.item.get("score", "")
+
+    def overtime(self):
+        """(extra-time goals, shoot-out winner 0 or 1), each None when there was none. The
+        score lists the halves, then extra time as one period, then the shoot-out as 1:0 or
+        0:1 for its winner, which the total counts too: "2:1 (0:1,1:0,0:0,1:0)" is 1:1
+        after 90 minutes, no goal in extra time and the home side won on penalties (that
+        result's Extra-Time sub-game reads 0:0, its Penalty Shootout 4:2). A score that
+        doesn't fit, or that the result's own extra-time and shoot-out figures contradict,
+        isn't read."""
+        p = self.periods
+        if not p or len(p) == 2:
+            return None, None
+        bad = Unsettled(f"can't read extra time and penalties from the result {self.text!r}")
+        if len(p) != 4 or tuple(map(sum, zip(*p))) != tuple(self.total):
+            raise bad      # three periods could be extra time or a shoot-out without one
+        et, pens = p[2], None
+        if p[3] != (0, 0):
+            if p[3] not in ((1, 0), (0, 1)) or et[0] != et[1]:
+                raise bad
+            pens = 0 if p[3] == (1, 0) else 1
+        extra, shoot = self.stats.get("extra-time"), self.stats.get("penalty shootout")
+        if extra is not None and (extra.h, extra.a) != et:
+            raise bad
+        if shoot is not None and (pens is None or shoot.h == shoot.a or (shoot.h > shoot.a) != (pens == 0)):
+            raise bad
+        return et, pens
 
     def problem(self):
         """Why nothing can be settled yet, or ""."""
@@ -1677,7 +1896,11 @@ class Result:
         base = self.match
         key = (tg or "").strip().lower()
         if key in WITH_EXTRA_TIME and self.periods and len(self.periods) > 2:
-            base = Period.from_total("match with extra time", self.total)
+            try:
+                et = self.overtime()[0]
+            except Unsettled as e:
+                return None, str(e)
+            base = Period.from_total("match with extra time", (self.match.h + et[0], self.match.a + et[1]))
         elif tg and key not in ON_MATCH_GOALS | WITH_EXTRA_TIME:
             base = self.stats.get(key)
             if base is None:

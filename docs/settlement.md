@@ -88,13 +88,28 @@ Rules:
 - Quarter lines (2.25, 2.75) split the stake in two (2 and 2.5, 2.5 and 3).
 - A match with status "Match canceled" makes every option void.
 - Cup ties:
-  - Extra time is played only at a level tie, so the team that scores more in extra
-    time (periods 3 and 4) goes through, first leg or not. This decides "to qualify"
-    (`G` 100) and the "to qualify and ..." combinations (10534–10540).
-  - "Team Wins" (101) counts extra time and penalties. It is decided by the
-    regular-time winner when no extra time was played, else by extra time.
+  - A score with four periods is the two halves, then extra time as one period, then
+    the penalty shoot-out as 1:0 or 0:1 for its winner. The total counts the shoot-out
+    too: "2:1 (0:1,1:0,0:0,1:0)" is 1:1 after 90 minutes, no goal in extra time, and the
+    home side won on penalties.
+  - This comes from Antequera–Villarreal and Cartagena–Sevilla (Copa del Rey). Their
+    results also list an "Extra-Time" sub-game, 0:0 (0:0,0:0), and a "Penalty Shootout"
+    sub-game, 4:2 and 0:2. When a result has those sub-games, they must agree with the
+    score, or nothing about extra time is read from it.
+  - A three-period score could be extra time or a shoot-out without one, so it isn't
+    read. Neither is any other layout.
+  - Extra time is played only at a level tie. So its winner goes through, first leg or
+    not, and at a level extra time the shoot-out's winner does. This decides "to
+    qualify" (`G` 100) and the "to qualify and ..." combinations (10534–10540).
+  - "Team Wins" (101) counts extra time and penalties:
+    - with no extra time, the regular-time winner;
+    - for a single match level after 90 minutes, the extra-time winner, or the
+      shoot-out's winner;
+    - extra time after a decided 90 minutes is a second leg's, so it stays unsettled.
   - "Extra Time" (8587) is yes when the score has four periods.
-  - Penalty shoot-outs, and ties decided over two legs, stay unsettled.
+  - "Player stats (including extra time)" counts the goals of regular time and extra
+    time, not the shoot-out.
+  - Two-legged ties decided without extra time stay unsettled.
 - Players, when the match events are known:
   - A player who sat on the bench all match is void.
   - A player who came on as a substitute is settled in the groups named "... Including
@@ -147,61 +162,106 @@ are used when the match has a statistics id and its goals add up to the result:
     This assumes the player played; the rest stays unsettled.
 - **Match events**: own goal; a substitute scored; injury-time goal; goal number N was an
   own goal (and then no header, penalty or free kick); sending off, overall and by
-  team; and the penalty-and-sending-off combinations that the sending off alone
-  decides. Without the events these stay unsettled, unless the score decides them
-  (nothing happens in a goalless match).
+  team; a card in the first 5 minutes; and the penalty-and-sending-off combinations
+  that the sending off alone decides. Without the events these stay unsettled, unless
+  the score decides them (nothing happens in a goalless match).
+- **Durations** (a team's time in the lead, time level, a team's longest spell without
+  a goal: 10041–10043, 10204):
+  - With the events, they are worked out from the goal minutes.
+  - Two things can't be pinned down. A goal in minute m came after minute m−1 and by
+    minute m. And a spell running over a half's end gains its added time, taken as 0
+    to 15 minutes.
+  - So the time is a range, and the outcome settles only when the line lies outside it.
+    For example, a home goal at 23', an away goal at 50' and a home goal at 88' give the
+    home side 28 to 61 minutes in the lead. A line of 18.5 settles; 30.5 stays open.
+  - Without the events, they settle only when nothing needs the minutes: a team that
+    never led, a goalless match, a first goal after half-time.
+- **Accumulators** (2410 corners and cards, 2476 goals and cards, 2478 goals and corners,
+  2484 result, corners and cards, 2486 goals, corners and cards):
+  - They settle on the result's "Accumulator Outcomes" line, e.g. "Goals: 5 Corners: 8
+    Cards: 1". These are the site's own counts.
+  - Its cards count red cards too: Manchester City–Bradford had no yellow card and 1
+    card.
+  - How the lines read:
+
+    | `P` | Means |
+    |---|---|
+    | 250.1012 | 2.5 goals; 10–12 corners |
+    | 1012.0406 | 10–12 corners; 4–6 cards |
+    | 1000.04 or 10.004 | 10 corners; 4 cards |
+    | 25085.035 | over 2.5 goals, 8.5 corners and 3.5 cards |
+
+  - "Fewer than 10" means at most 9, and "more than 12" means at least 13.
+  - The line's goals count extra time and the shoot-out (Antequera–Villarreal: 3 for a
+    1:1). So when they differ from the regular-time score, the goal outcomes stay open.
+  - Without the line, goals come from the score and corners from "Corners". Cards need
+    the line.
+- **Performance points** (2390 home, 2392 away, 2480 match): from the result's
+  "Alternative Outcomes" line, e.g. "Match total: 84 pts. Performance Team 1: 76 pts.
+  Performance Team 2: -7 pts. ...". `P` 11.02 is 11 to 20 points, 0.05 is 0 to 50, and
+  51 (the "or more" outcome) is 51 or more. A negative score, below a band that starts
+  at 0, is left to the site's rules.
 - **Never settled**:
   - penalties: the events don't mark them;
   - the kind of goal (header, from outside the box, free kick);
-  - per-player statistics (shots, fouls, tackles, offsides);
-  - corner minutes, and time in the lead or level;
+  - per-player statistics (shots, fouls, tackles, offsides): the site has no endpoint
+    for them in football, only in cricket;
+  - corner minutes (a corner in minutes 1–5, corners from minute to minute, corners in
+    a minute);
   - "first / last to happen" among throw-ins, fouls and goal kicks;
   - in-play markets (`G` 830, 7807, 9394, 9399, 2750, 3559, 3561, 1032, 10044, 10045);
   - multi-match specials (367, 369, 2724, 2726, 1091, 9240, 3081, 361, 377, 8227);
-  - the site's performance points (2390, 2392, 2480).
+  - accumulators with conditions the results don't give (906, 8991–8999, 9009).
 
 ## How much settles
 
-All 2,293 saved matches (1,775,325 options) on the same made-up result, 2:1 (1:0,1:1),
+All 2,293 saved matches (1,784,497 options) on the same made-up result, 2:1 (1:0,1:1),
 with nine statistics:
 
 | | Settled | Unsettled |
 |---|---|---|
-| the results only | 84.1% | 282,324 |
-| with match events (made up from each match's own players: 23' home, 50' away, 67' home, two yellow cards, every listed player starting) | **96.5%** | 62,091 |
+| the results only | 83.9% | 287,967 |
+| with match events (made up from each match's own players: 23' home, 50' away, 67' home, two yellow cards, every listed player starting) | **96.5%** | 62,979 |
 
 With the events, the unsettled are:
 
 | Reason | Options |
 |---|---|
-| per-player statistics (shots, fouls, tackles, offsides) | 28,593 |
-| corner minutes, time in the lead or level | 9,512 |
+| per-player statistics (shots, fouls, tackles, offsides) | 32,150 |
+| corner minutes | 6,912 |
 | multi-match specials | 6,816 |
-| penalties, goal kinds, "first / last to happen" | 5,955 |
-| players the made-up lineups lack (players listed without a team) | 4,886 |
-| in-play markets | 2,201 |
-| header or from outside the box | 1,166 |
+| penalties, goal kinds, "first / last to happen" | 5,149 |
+| players the made-up lineups lack (players listed without a team) | 4,760 |
+| in-play markets | 2,226 |
+| header or from outside the box, how each goal was scored | 1,346 |
 | the tie's outcome (other leg or penalties) | 1,061 |
-| other | 1,901 |
+| durations too close to the line for whole minutes | 766 |
+| other (incl. lines the made-up result lacks: "Cards", accumulator, performance points) | 1,793 |
 
-Without events, the main gaps were player figures (136,327), goal minutes (68,997),
-match events (51,463) and goal order inside a half (14,088).
+Without events, the main gaps are player figures (147,661), goal minutes (62,119),
+match events (45,503) and goal order inside a half (14,074).
 
 ## Checks
 
-- `tools/test_settle.py`: 23 tests, hand-worked:
-  - Manchester City 5:0 Bradford with corners and cards (about 100 outcomes);
-  - extra time, a cancelled match, cup ties, goal order, goal minutes, goal intervals;
+- `tools/test_settle.py`: 26 tests, hand-worked:
+  - Manchester City 5:0 Bradford with corners and cards (about 100 outcomes), and its
+    real accumulator and performance-points lines;
+  - extra time, a cancelled match, goal order, goal minutes, goal intervals;
+  - cup ties: Antequera–Villarreal's shoot-out with its Extra-Time and Penalty Shootout
+    sub-games, figures that contradict each other, extra time won, unreadable layouts;
   - comebacks, HT-FT specials, result and both teams to score, yellow cards;
-  - players with and without events: bench (void), substitutes, own goals, pairs.
+  - players with and without events: bench (void), substitutes, own goals, pairs;
+  - durations and the first 5 minutes from goal and card minutes.
 - Real results:
   - Man City–Bradford, from the sample `samples/GetGameZip_384802768.json`. The results
     API gives 5:0 (2:0,3:0), with kickoff at 19:45 UTC, 15 minutes before the scheduled
     20:00. The 258 options settle as 52 win, 195 lose, 4 void and 7 unsettled, each
     checked by hand.
-  - 11 e-football matches (FC 26, Esoccer Volta): 153 win, 559 lose, 2 void, 9 half-win,
-    9 half-lose, 12 unsettled. Liverpool (Kray) 2:3 Atlético (1:2, 1:1) was checked
-    option by option.
+  - 22 e-football matches (FC 26, Esoccer Volta), 1,582 options: 339 win, 1,161 lose,
+    12 void, 20 half-win, 20 half-lose, 30 unsettled (98.1% settled). The 30 are "next
+    goal" outcomes that need the order inside a half. Liverpool (Kray) 2:3 Atlético
+    (1:2, 1:1) was checked option by option. 17 more had no result hours after their
+    kickoff (see Limits).
 - The statistics feed's goals, checked on seven finished Premier League, Europa League
   and League Cup matches: each goal list adds up to the half scores. Own goals are
   listed for the team they helped.
@@ -244,3 +304,8 @@ match events (51,463) and goal order inside a half (14,088).
   otherwise `settle` says so and settles on the results alone.
 - Penalties are not marked in the events. Goal kinds (header, from outside the box) and
   per-player shots, fouls and tackles are not given at all.
+- Durations count whole minutes and allow up to 15 minutes of added time a half, so a
+  line close to the real time stays unsettled.
+- The results API lists e-football matches late or not at all: FC 26 Champions League A
+  had results only up to its 02:28 UTC kickoffs hours later, and some Cuba matches
+  none.
