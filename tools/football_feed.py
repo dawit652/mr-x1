@@ -843,7 +843,9 @@ def warn(msg):
     print(f"warning: {msg}", file=sys.stderr)
 
 
-def run_snapshots(ids, folder, subgames, workers, skip_existing):
+def run_snapshots(ids, folder, subgames, workers, skip_existing, listed=None):
+    """listed: the match list's games by id. A snapshot kept by skip_existing gets the
+    statistics id (SGI) the list gives, if it was saved without one."""
     done = total = failed = 0
 
     def complete(path):
@@ -853,7 +855,14 @@ def run_snapshots(ids, folder, subgames, workers, skip_existing):
             return False
 
     def one(event_id):
-        if skip_existing and complete(os.path.join(folder, f"{event_id}.json.gz")):
+        path = os.path.join(folder, f"{event_id}.json.gz")
+        if skip_existing and complete(path):
+            sgi = ((listed or {}).get(event_id) or {}).get("SGI")
+            old = load_snapshot(path) if sgi else None
+            if old and "game" in old and not old["game"].get("SGI") and old.get("id"):
+                old["game"]["SGI"] = sgi
+                save_snapshot(old, folder)
+                return event_id, None, "kept; added its statistics id"
             return event_id, None, "kept"
         try:
             snap = snapshot(event_id, subgames)
@@ -865,7 +874,7 @@ def run_snapshots(ids, folder, subgames, workers, skip_existing):
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
         for n, (event_id, snap, res) in enumerate(pool.map(one, ids), 1):
             if snap is None:
-                failed += res != "kept"
+                failed += not str(res).startswith("kept")
                 print(f"[{n}/{len(ids)}] {event_id}: {res}")
                 continue
             v, count = snap["game"], snap_options(snap)
@@ -1058,13 +1067,14 @@ def run(args):
             for t, otpl in sorted(tpl["M"].items(), key=lambda kv: int(kv[0])):
                 print(f"    {t}  {otpl['N']}  (template type {otpl.get('T')})")
     elif args.cmd == "snapshot":
-        ids = list(args.event_id)
+        ids, listed = list(args.event_id), {}
         if args.all:
             games = pick(all_matches(args.league or None, args.workers, warn), args)
+            listed = {g.get("CI") or g["I"]: g for g in games}
             ids += [g.get("CI") or g["I"] for g in games if g.get("S", 0) > time.time()]
         if not ids:
             raise SystemExit("give match ids, or --all")
-        run_snapshots(ids, args.out, not args.no_subgames, args.workers, args.skip_existing)
+        run_snapshots(ids, args.out, not args.no_subgames, args.workers, args.skip_existing, listed)
     elif args.cmd == "results":
         day = dt.datetime.strptime(args.date, "%Y-%m-%d") if args.date else dt.datetime.now(zone(args.tz))
         start = day.replace(hour=0, minute=0, second=0, microsecond=0, tzinfo=zone(args.tz)).timestamp()

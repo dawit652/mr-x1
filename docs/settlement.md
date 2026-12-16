@@ -33,7 +33,9 @@ as "not started", "no result yet" or "still being played"; run it again later. T
 fetches the match events from the site's statistics feed, when the match has a
 statistics id: every goal and card with its minute and player, and the lineups.
 `--skip-existing` keeps snapshots already saved in full, so a second `snapshot --all`
-run only adds new matches and refetches failed ones.
+run only adds new matches and refetches failed ones. It also gives kept snapshots the
+statistics id from the match list when they were saved without one, so their match
+events can be fetched.
 
 ## What "all matches" covers (2026-12-16)
 
@@ -367,7 +369,8 @@ Every market group seen has a rule, or a reason why the results can't decide it.
 - Matches already in play can't be saved: they have left the pre-match feed, and live
   odds depend on the score when they were offered.
 - Match events need the snapshot's `SGI`. Snapshots saved before 2026-12-16 08:00 UTC
-  don't have it. E-football and virtual matches have no statistics id, and some small
+  don't have it; `snapshot --all --skip-existing` adds it from the match list (which
+  gives `SGI` too) while the match is still listed. E-football and virtual matches have no statistics id, and some small
   leagues don't either.
 - The events are used only when their goals add up to the result's half scores;
   otherwise `settle` says so and settles on the results alone.
