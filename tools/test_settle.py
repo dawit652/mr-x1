@@ -12,11 +12,13 @@ CITY = {"score": "5:0 (2:0,3:0)", "subGame": [{"title": "Corners", "score": "7:1
                                               {"title": "Yellow Cards", "score": "0:0 (0:0,0:0)"}]}
 
 
-def settle(item, g, t, p=0, pn="", tg="", group=None, goals=None):
+def settle(item, g, t, p=0, pn="", tg="", group=None, goals=None, team=None):
+    """team: 1 or 2 for a player of the home or away team (the outcome's PL.T)."""
     r = S.Result(item, goals)
     period, why = r.period_for(pn, tg)
     x = S.Context(period, r.match, r.stats, r, group or {"E": []})
     x.why_no_period = why
+    x.pl = {"N": "A Player", "T": team} if team else None
     return S.settle_outcome(g, t, p, x)[0]
 
 
@@ -155,10 +157,96 @@ class Others(unittest.TestCase):
         self.assertEqual(settle({"score": "1:1 (1:0,0:1)"}, 9, 215), S.WIN)
         self.assertEqual(settle({"score": "1:1 (1:0,0:1)"}, 9, 2185), S.WIN)
 
+    def test_players_are_ruled_out_by_their_team_goals(self):
+        ps = "Players' stats"
+        item = {"score": "2:1 (1:0,1:1)"}                   # home scored the first goal
+        self.assertEqual(settle(item, 117, 833, tg=ps, team=2), S.LOSE)      # away player first goal
+        self.assertEqual(settle(item, 117, 833, tg=ps, team=1), S.OPEN)      # a home player may have
+        self.assertEqual(settle(item, 117, 4875, tg=ps, team=2), S.WIN)      # ... - No
+        self.assertEqual(settle(item, 118, 834, tg=ps, team=2), S.OPEN)      # last goal order unknown
+        self.assertEqual(settle(item, 117, 2960, tg=ps), S.LOSE)             # No Goals
+        self.assertEqual(settle(item, 3275, 4519, tg=ps, team=1), S.OPEN)    # scores and home wins
+        self.assertEqual(settle({"score": "1:2 (1:0,0:2)"}, 3275, 4519, tg=ps, team=1), S.LOSE)
+        self.assertEqual(settle(item, 1158, 856, tg=ps, team=1), S.LOSE)     # hat-trick: home scored 2
+        self.assertEqual(settle(item, 737, 1444, 1.5, tg=ps, team=2), S.LOSE)  # over 1.5: away scored 1
+        self.assertEqual(settle(item, 737, 1445, 1.5, tg=ps, team=2), S.WIN)
+        self.assertEqual(settle(item, 11085, 15468, 2, tg=ps, team=2), S.LOSE)  # exactly 2
+        self.assertEqual(settle(item, 765, 1505, 2.001, tg=ps, team=2), S.LOSE)  # first goal and 2-1
+        self.assertEqual(settle(item, 765, 1505, 2.001, tg=ps, team=1), S.OPEN)
+        self.assertEqual(settle({"score": "2:0 (2:0,0:0)"}, 2466, 2869, tg=ps, team=1), S.LOSE)  # both halves
+        self.assertEqual(settle(item, 162, 969, tg=ps), S.LOSE)             # nobody can have a hat-trick
+        self.assertEqual(settle(item, 3357, 4650, 1.5, tg=ps, team=1), S.OPEN)  # shots: no figures
+        self.assertEqual(settle({"score": "0:0 (0:0,0:0)"}, 11142, 15619, tg=ps), S.LOSE)  # no team given
+
+    def test_player_markets_with_extra_time(self):
+        item = {"score": "1:0 (0:0,0:0,0:0,1:0)"}           # 0:0 after 90, home scored in extra time
+        self.assertEqual(settle(item, 11568, 16650, 0.5, tg="Players' stats", team=1), S.LOSE)
+        self.assertEqual(settle(item, 11568, 16650, 0.5, tg="Player stats (including extra time)", team=1),
+                         S.OPEN)
+        self.assertEqual(settle(item, 10534, 14029, 2.5), S.WIN)            # home through, under 2.5 in 90'
+
     def test_first_goalscorer_position_needs_a_goalless_match(self):
         self.assertEqual(settle({"score": "0:0 (0:0,0:0)"}, 8103, 7177), S.LOSE)
         self.assertEqual(settle({"score": "0:0 (0:0,0:0)"}, 8103, 7178), S.WIN)
         self.assertEqual(settle(CITY, 8103, 7177), S.OPEN)
+
+    def test_cup_ties(self):
+        et = {"score": "2:1 (0:1,1:0,0:0,1:0)"}             # Antequera 2:1 Villarreal after extra time
+        self.assertEqual(settle(et, 100, 794), S.WIN)        # to qualify: extra time decided it
+        self.assertEqual(settle(et, 8587, 4722), S.WIN)      # extra time - yes
+        self.assertEqual(settle(et, 101, 401), S.WIN)        # team wins, extra time included
+        self.assertEqual(settle(et, 10537, 14047), S.WIN)    # home through and a draw in regular time
+        self.assertEqual(settle(et, 10537, 14049), S.LOSE)
+        self.assertEqual(settle(et, 10539, 14059), S.WIN)    # home was losing and went through
+        self.assertEqual(settle(et, 10540, 14063), S.LOSE)   # away scored first
+        self.assertEqual(settle(et, 10540, 14069), S.WIN)    # away scored first and went out
+        self.assertEqual(settle(et, 10538, 14051, 2), S.WIN)  # home through and won the 2nd half
+        self.assertEqual(settle(et, 10535, 14035, 0.5), S.WIN)  # both scored over 0.5 in 90'
+        second_leg = {"score": "3:1 (1:0,1:0,1:1,0:0)"}     # 1:1 in extra time: penalties
+        self.assertEqual(settle(second_leg, 100, 794), S.OPEN)
+        self.assertEqual(settle(second_leg, 101, 401), S.OPEN)
+        self.assertEqual(settle(second_leg, 10536, 14041, 1.5), S.LOSE)  # home over 1.5 in 90'
+        no_et = {"score": "2:0 (1:0,1:0)"}
+        self.assertEqual(settle(no_et, 8587, 4723), S.WIN)
+        self.assertEqual(settle(no_et, 101, 401), S.WIN)
+        self.assertEqual(settle(no_et, 100, 794), S.OPEN)    # maybe a second leg
+        self.assertEqual(settle({"score": "1:1 (1:0,0:1)"}, 101, 402), S.OPEN)  # straight to penalties
+        self.assertEqual(settle({"score": "5:4 (1:0,0:1,0:0,0:0,4:3)"}, 100, 794), S.OPEN)
+
+    def test_goal_intervals_and_first_goal(self):
+        two_two = {"score": "2:2 (2:0,0:2)"}                 # home, home, away, away
+        self.assertEqual(settle(CITY, 9936, 12162, 1.003), S.WIN)      # goals 1-3: all City's
+        self.assertEqual(settle(two_two, 9936, 12162, 1.003), S.WIN)   # home 2 of goals 1-3
+        self.assertEqual(settle(two_two, 9936, 12163, 2.004), S.WIN)   # away 2 of goals 2-4
+        self.assertEqual(settle(two_two, 9126, 9304, 1.004), S.WIN)    # goals 1-4 shared
+        self.assertEqual(settle({"score": "1:1 (1:0,0:1)"}, 9936, 12164, 1.003), S.WIN)  # not 3 goals
+        self.assertEqual(settle({"score": "1:1 (1:0,0:1)"}, 9126, 9306, 1.004), S.WIN)
+        self.assertEqual(settle({"score": "2:1 (2:1,0:0)"}, 9936, 12162, 1.003), S.WIN)   # any order
+        self.assertEqual(settle({"score": "2:2 (1:1,1:1)"}, 9936, 12162, 1.003), S.OPEN)  # 3rd goal: either
+        self.assertEqual(settle(CITY, 33, 1858), S.WIN)
+        self.assertEqual(settle(CITY, 33, 1882, 1.045), S.WIN)         # first goal in minutes 1-45
+        self.assertEqual(settle(CITY, 33, 1882, 1.015), S.OPEN)
+        self.assertEqual(settle({"score": "0:1 (0:0,0:1)"}, 33, 1884, 46), S.WIN)
+        self.assertEqual(settle({"score": "0:0 (0:0,0:0)"}, 33, 1883, 1.015), S.WIN)
+        self.assertEqual(settle(CITY, 10036, 2533, 1.01), S.OPEN)      # City from 1:00 to 10:59
+        self.assertEqual(settle(CITY, 10036, 2536, 1.01), S.WIN)       # Bradford didn't score
+        self.assertEqual(settle(CITY, 2280, 2537), S.WIN)              # City win, Bradford no goal
+        self.assertEqual(settle({"score": "1:2 (1:0,0:2)"}, 681, 1376), S.WIN)  # lead changed hands
+        self.assertEqual(settle(CITY, 371, 1327, 2.5), S.WIN)          # highest half: 3 goals
+        self.assertEqual(settle(CITY, 371, 1327, 3), S.VOID)
+        self.assertEqual(settle(CITY, 176, 989, 2), S.WIN)             # 2nd half scored more
+        self.assertEqual(settle(CITY, 176, 990), S.LOSE)
+
+    def test_yellow_cards(self):
+        item = {"score": "1:0 (1:0,0:0)", "subGame": [{"title": "Yellow Cards", "score": "0:2 (0:0,0:2)"}]}
+        yc = "Yellow Cards"
+        self.assertEqual(settle(item, 832, 1694, 1, tg=yc), S.WIN)      # first card: away's
+        self.assertEqual(settle(item, 832, 1693, 1, tg=yc), S.LOSE)
+        self.assertEqual(settle(item, 832, 1695, 3, tg=yc), S.WIN)      # no 3rd card
+        self.assertEqual(settle(item, 832, 1697, tg=yc), S.WIN)         # last card: away's
+        self.assertEqual(settle(item, 9400, 10177, 1.035, tg=yc), S.LOSE)  # 1st card after the break
+        self.assertEqual(settle(CITY, 9400, 10178, 1.035, tg=yc), S.WIN)   # no card at all
+        self.assertEqual(settle(CITY, 832, 6001, tg=yc), S.WIN)
 
 
 if __name__ == "__main__":

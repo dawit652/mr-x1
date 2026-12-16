@@ -100,10 +100,20 @@ The results give the final score, each half's score and statistics with halves
   - "1st half" and "2nd half" settle on that half.
   - A titled sub-game ("Corners", "Shots On Target", ...) settles on the statistic of
     the same name, its halves included.
-  - "Players' stats" and "First To Happen" settle on the match's goals. The results
-    give no player events, so these are decided only when the score decides them: after
-    a goalless match every "player to score" Yes loses. After 0:2 every home player's
-    "to score" Yes loses.
+  - "Players' stats" and "First To Happen" settle on the match's goals, and "Player
+    stats (including extra time)" on the score with extra time.
+- **Player markets**: the results name no scorers. Each player option has a `PL` field
+  whose `T` gives the player's team (1 home, 2 away), and a player's goals are at most
+  his team's. That decides many player options:
+  - after 0:2 every home player's "to score" loses, as does a hat-trick by an away player;
+  - "player to score first" loses when his team didn't score the first goal (known from
+    the half scores);
+  - "player scores and his team wins", or "... and the score is 2-1", loses when the
+    team doesn't win, or the score differs;
+  - "player over 1.5 goals" loses, and the under wins, when his team scored once.
+
+  The rest need the scorers and stay unsettled with "needs player figures". So do
+  shots, tackles and fouls by player.
   - "Cards" has no figures in the results (they count yellow cards only), so it stays
     unsettled.
 - **Never settled from results**:

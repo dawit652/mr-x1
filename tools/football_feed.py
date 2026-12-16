@@ -39,6 +39,7 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -57,10 +58,25 @@ class FeedError(Exception):
     """A request the site refused or that failed."""
 
 
-def fetch(path, params=None, tries=3):
+_pause = {"until": 0.0}  # when the site answers 429 (too many requests), every worker waits
+_pause_lock = threading.Lock()
+
+
+def _hold(seconds=0.0):
+    """Wait out a rate-limit pause; with seconds, start or lengthen one first."""
+    with _pause_lock:
+        if seconds:
+            _pause["until"] = max(_pause["until"], time.time() + seconds)
+        left = _pause["until"] - time.time()
+    if left > 0:
+        time.sleep(left)
+
+
+def fetch(path, params=None, tries=5):
     url = SITE + path + ("?" + urllib.parse.urlencode(params) if params else "")
     req = urllib.request.Request(url, headers={"Accept-Encoding": "gzip"})
     for attempt in range(tries):
+        _hold()
         try:
             with urllib.request.urlopen(req, timeout=30) as resp:
                 raw = resp.read()
@@ -68,6 +84,12 @@ def fetch(path, params=None, tries=3):
                     raw = gzip.decompress(raw)
             return raw.decode("utf-8")
         except urllib.error.HTTPError as e:
+            if e.code == 429 and attempt < tries - 1:
+                after = e.headers.get("Retry-After", "")
+                wait = int(after) if after.isdigit() else 30 * 2 ** attempt
+                print(f"the site asks to slow down (HTTP 429): waiting {wait} s", file=sys.stderr)
+                _hold(wait)
+                continue
             if e.code < 500 or attempt == tries - 1:
                 raise FeedError(f"HTTP {e.code} for {url}: {e.read()[:200]!r}")
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
@@ -134,7 +156,7 @@ def match_header(event_id):
     return item
 
 
-def all_matches(league_ids=None, workers=4, warn=None):
+def all_matches(league_ids=None, workers=2, warn=None):
     """Upcoming matches of every league (or of league_ids), sorted by kickoff. A league with
     more than 50 matches gets the rest from its page, one small request per match."""
     if league_ids is None:
@@ -212,7 +234,8 @@ def game(event_id, live=False, market_type=1):
     feed = "LiveFeed" if live else "LineFeed"
     data = fetch_json(f"/service-api/{feed}/GetGameZip", {
         "id": event_id, "lng": "en", "partner": PARTNER, "gr": GROUP,
-        "isSubGames": "true", "GroupEvents": "true", "countevents": 2000,  # 250 cuts most markets off
+        "isSubGames": "true", "GroupEvents": "true",
+        "countevents": 10000,  # caps the outcomes, by whole groups: 2000 cut "Players' stats" sub-games of 3,900
         "grMode": 4, "marketType": market_type,
     })
     if not data.get("Value"):
@@ -243,14 +266,23 @@ def options(v):
 
 def snapshot(event_id, subgames=True):
     """Every option of a pre-match game: the match and each of its sub-games (halves,
-    corners, cards, ...), with the time it was taken."""
+    corners, cards, ...), with the time it was taken. A game that comes back with fewer
+    options than its EC says is noted in "errors"."""
     v = game(event_id)
     snap = {"saved_at": int(time.time()), "id": event_id, "game": slim(v), "subgames": []}
+    short = lambda name, got, want: f"{name}: {got} of {want} options" if want and got < want else None  # noqa: E731
+    errors = [short("match", options(v), v.get("EC"))]
     for sg in v.get("SG", []) if subgames else []:
         try:
-            snap["subgames"].append(slim(game(sg["I"])))
+            sv = game(sg["I"])
         except FeedError as e:
-            snap.setdefault("errors", []).append(str(e))
+            errors.append(str(e))
+            snap["failed"] = True
+            continue
+        snap["subgames"].append(slim(sv))
+        errors.append(short(f"{sg.get('PN', '')} {sg.get('TG', '')}".strip(), options(sv), sg.get("EC")))
+    if any(errors):
+        snap["errors"] = [e for e in errors if e]
     return snap
 
 
@@ -259,8 +291,11 @@ def snap_options(snap):
 
 
 def save_snapshot(snap, folder):
+    """Write {CI}.json.gz. A snapshot with failed requests doesn't replace an earlier one."""
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, f"{snap['game'].get('CI') or snap['id']}.json.gz")
+    if snap.get("failed") and os.path.exists(path):
+        return None
     with gzip.open(path + ".tmp", "wt", encoding="utf-8") as f:
         json.dump(snap, f, ensure_ascii=False, separators=(",", ":"))
     os.replace(path + ".tmp", path)
@@ -277,13 +312,22 @@ def load_snapshot(path):
 
 
 def snapshot_files(paths):
+    """The snapshot files in paths (files or folders). A match saved in several folders
+    ({CI}.json.gz) is taken once, from its latest snapshot."""
     files = []
     for p in paths:
         if os.path.isdir(p):
             files += sorted(glob.glob(os.path.join(p, "*.json.gz")) + glob.glob(os.path.join(p, "*.json")))
         else:
             files.append(p)
-    return files
+    latest = {}
+    for f in files:
+        name = os.path.basename(f)
+        key = name if re.fullmatch(r"\d+\.json(\.gz)?", name) else f
+        if key not in latest or os.path.getmtime(f) > os.path.getmtime(latest[key]):
+            latest[key] = f
+    keep = set(latest.values())
+    return [f for f in dict.fromkeys(files) if f in keep]
 
 
 # ---------------------------------------------------------------- results
@@ -641,14 +685,21 @@ def warn(msg):
 def run_snapshots(ids, folder, subgames, workers, skip_existing):
     done = total = failed = 0
 
+    def complete(path):
+        try:
+            return not load_snapshot(path).get("failed")
+        except (OSError, ValueError, EOFError):
+            return False
+
     def one(event_id):
-        if skip_existing and os.path.exists(os.path.join(folder, f"{event_id}.json.gz")):
+        if skip_existing and complete(os.path.join(folder, f"{event_id}.json.gz")):
             return event_id, None, "kept"
         try:
             snap = snapshot(event_id, subgames)
-            return event_id, snap, save_snapshot(snap, folder)
         except FeedError as e:
             return event_id, None, e
+        saved = save_snapshot(snap, folder)
+        return (event_id, snap, saved) if saved else (event_id, None, "requests failed; kept the earlier snapshot")
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
         for n, (event_id, snap, res) in enumerate(pool.map(one, ids), 1):
@@ -658,7 +709,7 @@ def run_snapshots(ids, folder, subgames, workers, skip_existing):
                 continue
             v, count = snap["game"], snap_options(snap)
             done, total = done + 1, total + count
-            extra = f", {len(snap['errors'])} sub-games failed" if snap.get("errors") else ""
+            extra = f"  [{'; '.join(snap['errors'])}]" if snap.get("errors") else ""
             print(f"[{n}/{len(ids)}] {event_id} {v.get('O1')} vs {v.get('O2')}  {when(v['S'], 0)}  "
                   f"{count} options ({options(v)} match + {len(snap['subgames'])} sub-games){extra}")
     print(f"saved {done} matches, {total} options, in {folder}" + (f"; {failed} failed" if failed else ""))
@@ -744,7 +795,7 @@ def main():
     p.add_argument("--hours", type=float, help="only matches kicking off within the next N hours")
     p.add_argument("--tz", type=float, default=EAT, help="hours from UTC for kickoff times (default 3, EAT)")
     p.add_argument("--json", action="store_true", help="print JSON")
-    p.add_argument("--workers", type=int, default=4, help="parallel requests (default 4)")
+    p.add_argument("--workers", type=int, default=2, help="parallel requests (default 2)")
     sub.add_parser("live")
     p = sub.add_parser("game")
     p.add_argument("event_id", type=int)
@@ -768,8 +819,8 @@ def main():
     p.add_argument("--tz", type=float, default=EAT, help="hours from UTC for --date (default 3, EAT)")
     p.add_argument("--out", default="snapshots", help="folder for the snapshot files (default snapshots)")
     p.add_argument("--no-subgames", action="store_true", help="only the match itself (one request per match)")
-    p.add_argument("--skip-existing", action="store_true", help="keep snapshots already saved")
-    p.add_argument("--workers", type=int, default=4, help="parallel requests (default 4)")
+    p.add_argument("--skip-existing", action="store_true", help="keep snapshots already saved in full")
+    p.add_argument("--workers", type=int, default=2, help="parallel requests (default 2)")
     p = sub.add_parser("results", help="a league's finished matches with scores and statistics")
     p.add_argument("league_id", type=int)
     p.add_argument("--date", help="day the matches started (YYYY-MM-DD, in --tz; default today)")

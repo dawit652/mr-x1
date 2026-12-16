@@ -150,12 +150,23 @@ The pages also link other sports with the same URL scheme (`/en/line/basketball`
 ### Pre-match odds: `LineFeed/GetGameZip`
 
 ```bash
-curl -s --compressed 'https://1xbet.et/service-api/LineFeed/GetGameZip?id=399952743&lng=en&partner=232&gr=658&isSubGames=true&GroupEvents=true&countevents=2000&grMode=4&marketType=1'
+curl -s --compressed 'https://1xbet.et/service-api/LineFeed/GetGameZip?id=399952743&lng=en&partner=232&gr=658&isSubGames=true&GroupEvents=true&countevents=10000&grMode=4&marketType=1'
 ```
 
-`countevents` caps the outcomes returned. At 250 a Premier League game returned 14
-groups. At 2000 it returned all 198 groups (1,166 outcomes, matching `EC`). Keep
-`grMode=4`: `grMode=2` renumbers the groups, so the `G` codes here no longer apply.
+`countevents` caps the outcomes returned, in whole groups:
+- At 250 a Premier League game returned 14 groups. At 2000 it returned all 198 groups
+  (1,166 outcomes, matching `EC`).
+- A match's own game has at most 1,392 outcomes (all 2,293 matches, 2026-12-16), but a
+  big cup match's "Players' stats" sub-game has up to 3,909. 2000 cut that one to 34 of
+  its 64 groups (2,048 outcomes); 5000 and 10000 return them all. The tool uses 10000
+  and notes any game that returns fewer outcomes than its `EC`.
+
+Keep `grMode=4`: `grMode=2` renumbers the groups, so the `G` codes here no longer apply.
+
+The site rate-limits. After one tool run had made about 9,000 requests in 17 minutes
+with 4 workers, further requests got HTTP 429 with an empty body. The tool now defaults
+to 2 workers. On 429 every worker pauses for `Retry-After`, or 30 s doubling each time,
+up to 4 retries.
 
 `marketType` picks one of the site's market tabs. The tab names and ids come from the
 match page's server-rendered HTML, which shows them as filter buttons with outcome
