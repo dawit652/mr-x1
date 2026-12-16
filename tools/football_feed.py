@@ -58,8 +58,9 @@ class FeedError(Exception):
     """A request the site refused or that failed."""
 
 
-_pause = {"until": 0.0}  # when the site answers 429 (too many requests), every worker waits
+_pause = {"until": 0.0, "last": 0.0}  # when the site answers 429 (too many requests), every worker waits
 _pause_lock = threading.Lock()
+GAP = 1.0  # seconds between two requests, whatever the workers: the site answers bursts with 429
 
 
 def _hold(seconds=0.0):
@@ -72,11 +73,21 @@ def _hold(seconds=0.0):
         time.sleep(left)
 
 
+def _space():
+    """Keep GAP seconds between the starts of two requests."""
+    with _pause_lock:
+        wait = _pause["last"] + GAP - time.time()
+        if wait > 0:
+            time.sleep(wait)
+        _pause["last"] = time.time()
+
+
 def fetch(path, params=None, tries=5):
     url = SITE + path + ("?" + urllib.parse.urlencode(params) if params else "")
     req = urllib.request.Request(url, headers={"Accept-Encoding": "gzip"})
     for attempt in range(tries):
         _hold()
+        _space()
         try:
             with urllib.request.urlopen(req, timeout=30) as resp:
                 raw = resp.read()
@@ -245,7 +256,7 @@ def game(event_id, live=False, market_type=1):
 
 # ---------------------------------------------------------------- snapshots
 
-GAME_KEYS = ("I", "CI", "S", "O1", "O2", "O1I", "O2I", "LI", "L", "PN", "TG", "TN", "EC", "MG")
+GAME_KEYS = ("I", "CI", "S", "O1", "O2", "O1I", "O2I", "LI", "L", "PN", "TG", "TN", "EC", "MG", "SGI")
 OUTCOME_KEYS = ("T", "C", "P", "CE", "PL")
 
 
@@ -347,6 +358,78 @@ def results(league_id, date_from, date_to):
     data = fetch_json("/service-api/result/web/api/v3/games", {
         "champId": league_id, "dateFrom": lo, "dateTo": hi, "lng": "en", "ref": PARTNER})
     return [it for it in data.get("items") or [] if date_from <= it.get("dateStart", date_from) < date_to]
+
+
+STATS = "/service-api/statisticfeed/api/v1/Game"
+
+
+def event_minute(text, half):
+    """"45+2'" -> (45, 2): the minute, added time counting as 45 or 90, and the added minutes."""
+    m = re.match(r"\s*(\d+)(?:\s*\+\s*(\d+))?", text or "")
+    if not m:
+        return None
+    minute, extra = int(m[1]), int(m[2] or 0)
+    return (min(max(minute, 1), 45) if half == 0 else min(max(minute, 46), 90)), extra
+
+
+def match_events(v):
+    """A finished match's goals, cards and lineups from the site's statistics feed, for
+    settle.Events; None when the match has no statistics id (the odds feed's SGI) or the
+    feed has no finished match with events for it. Home and away are told by the feed's
+    team ids (the statistics' clId is the odds feed's O1I / O2I). Regular time only:
+    events of periods 1 and 3 (the halves)."""
+    if not v.get("SGI"):
+        return None
+    data = fetch_json(STATS, {"id": v["SGI"], "lng": "en", "ref": PARTNER})
+    e = data.get("entity") or {}
+    if e.get("status") != 3 or not e.get("periodEvent"):
+        return None
+    cl = {t.get("id"): t.get("clId") for t in data.get("teams") or []}
+    t1, t2 = e.get("teamId1"), e.get("teamId2")
+    if (cl.get(t1), cl.get(t2)) == (v.get("O1I"), v.get("O2I")):
+        side = {t1: 0, t2: 1}
+    elif (cl.get(t1), cl.get(t2)) == (v.get("O2I"), v.get("O1I")):
+        side = {t1: 1, t2: 0}
+    else:
+        return None
+    names = {p.get("id"): p.get("name") or "" for p in data.get("players") or []}
+    goals, cards, came_on, unknown = [], [], {0: set(), 1: set()}, set()
+    for period in e["periodEvent"]:
+        for ev in period.get("events") or []:
+            team, kind = side.get(ev.get("teamId")), ev.get("type")
+            player, note = names.get(ev.get("player"), ""), (ev.get("note") or "").lower()
+            if kind == 2:
+                if team is not None:
+                    came_on[team].add(player)
+                continue
+            half = {1: 0, 3: 1}.get(ev.get("periodType"))
+            when = event_minute(ev.get("minute"), half) if half is not None else None
+            if team is None or when is None:
+                continue                       # extra time, penalties
+            at = {"team": team, "half": half, "minute": when[0], "added": when[1], "player": player}
+            if kind in (1, 7):                 # goal; own goal, credited to the team it helped
+                goals.append({**at, "own": kind == 7,
+                              "assists": [names.get(a, "") for a in ev.get("assistants") or []] if kind == 1 else []})
+            elif kind == 3:                    # yellow card
+                cards.append({**at, "red": "red" in note or "krasn" in note})
+            else:
+                unknown.add(kind)
+    order = lambda ev: (ev["half"], ev["minute"], ev["added"])  # noqa: E731
+    squads = {0: {"started": [], "came on": [], "bench": []}, 1: {"started": [], "came on": [], "bench": []}}
+    for lu in e.get("lineUps") or []:
+        team = side.get(lu.get("team"))
+        for grp in lu.get("lineUps") or [] if team is not None else []:
+            role = {1: "started", 2: "bench"}.get(grp.get("type"))
+            for pl in grp.get("players") or [] if role else []:
+                name = names.get(pl.get("player"), "")
+                squads[team]["came on" if role == "bench" and name in came_on[team] else role].append(name)
+    reds = [e.get("redCards1"), e.get("redCards2")]
+    if t1 in side and side[t1] == 1:
+        reds.reverse()
+    return {"goals": sorted(goals, key=order), "squads": squads,
+            # an event type not read here may be a card: then the cards aren't known
+            "cards": None if unknown else sorted(cards, key=order),
+            "red_cards": reds if None not in reds else None}
 
 
 def same_match(v, item):
@@ -749,15 +832,29 @@ def run_settle(args):
             print(f"{head}\n  {why}")
             report.append({"id": v.get("CI"), "home": v.get("O1"), "away": v.get("O2"), "status": why})
             continue
+        events, note = None, ""
+        if not args.score and goals is None and not args.no_events and v.get("SGI"):
+            try:
+                events = match_events(v)
+                note = "match events: none for this match" if events is None else \
+                    f"match events: {len(events['goals'])} goals" + \
+                    (f", {len(events['cards'])} cards" if events["cards"] is not None else "")
+            except FeedError as e:
+                note = f"match events: {e}"
         try:
-            out = settle.settle_snapshot(snap, item, goals)
+            out = settle.settle_snapshot(snap, item, goals, events)
         except ValueError as e:
-            raise SystemExit(str(e))
+            if events is None:
+                raise SystemExit(str(e))
+            out = settle.settle_snapshot(snap, item, goals)
+            events, note = None, f"match events left out: they don't add up to the result ({e})"
         played = item.get("dateStart") or v["S"]
         shift = (played - v["S"]) // 60
         moved = f", played {when(played, args.tz)}" + (f" ({shift:+d} min)" if shift else "") if played != v["S"] else ""
         print(f"{head}\n  kickoff {when(v['S'], args.tz)}{moved}  |  result {out['result']}"
               + (f"  |  {item['status']}" if item.get("status") else ""))
+        if note:
+            print(f"  {note}")
         if out["problem"]:
             print(f"  not settled: {out['problem']}")
             continue
@@ -774,7 +871,7 @@ def run_settle(args):
                 row["name"] = option_label(names, row, v)
         report.append({"id": v.get("CI"), "home": v.get("O1"), "away": v.get("O2"), "league": v.get("L"),
                        "kickoff": v["S"], "played": played, "result": out["result"], "counts": counts,
-                       "rows": out["rows"]})
+                       "events": events, "rows": out["rows"]})
     if len(files) > 1:
         settled = sum(1 for r in report if "rows" in r)
         print(f"{len(files)} snapshots, {settled} with a result" + (": " if totals else "")
@@ -786,7 +883,10 @@ def run_settle(args):
 
 
 def main():
+    global GAP
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--gap", type=float, default=GAP,
+                    help=f"seconds between two requests (default {GAP:g}): the site answers bursts with HTTP 429")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("leagues", help="every football league with upcoming matches")
     p = sub.add_parser("matches", help="upcoming matches with kickoff, 1X2 and option counts")
@@ -834,9 +934,12 @@ def main():
     p.add_argument("--stat", action="append", default=[], metavar="TITLE=SCORE",
                    help='with --score: a statistic, e.g. "Corners=7:1 (4:1,3:0)"')
     p.add_argument("--goals", help="goal minutes in order, e.g. h12,a40,h90+2: settles the minute markets too")
+    p.add_argument("--no-events", action="store_true",
+                   help="don't fetch the match events (goals, cards, lineups) from the statistics feed")
     p.add_argument("--tz", type=float, default=EAT, help="hours from UTC for kickoff times (default 3, EAT)")
     p.add_argument("--json", help="also write every settled option to this JSON file")
     args = ap.parse_args()
+    GAP = max(0.0, args.gap)
     try:
         run(args)
     except FeedError as e:

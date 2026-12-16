@@ -249,5 +249,69 @@ class Others(unittest.TestCase):
         self.assertEqual(settle(CITY, 832, 6001, tg=yc), S.WIN)
 
 
+# 2:1 with the match events: Mateta (home) at 23', Mbeumo (away) at 50', then an own goal
+# by Maguire (away) for home at 88'
+EVENTS = {
+    "goals": [{"team": 0, "half": 0, "minute": 23, "player": "Jean-Philippe Mateta", "own": False,
+               "assists": ["Dario Osorio"]},
+              {"team": 1, "half": 1, "minute": 50, "player": "Bryan Mbeumo", "own": False, "assists": []},
+              {"team": 0, "half": 1, "minute": 88, "player": "Harry Maguire", "own": True, "assists": []}],
+    "cards": [{"team": 0, "half": 0, "minute": 14, "player": "Yeremy Jesus Pino Santos", "red": False},
+              {"team": 1, "half": 1, "minute": 61, "player": "Bryan Mbeumo", "red": False}],
+    "squads": {0: {"started": ["Jean-Philippe Mateta", "Dario Osorio", "Yeremy Jesus Pino Santos"],
+                   "came on": ["Edward Nketiah"], "bench": ["Dean Henderson"]},
+               1: {"started": ["Bryan Mbeumo", "Harry Maguire"], "came on": ["Marcus Rashford"],
+                   "bench": ["Karl Darlow"]}},
+    "red_cards": [0, 0]}
+WITH_EVENTS = {"score": "2:1 (1:0,1:1)", "subGame": [{"title": "Yellow Cards", "score": "1:1 (1:0,0:1)"}]}
+
+
+def with_events(g, t, p=0, name=None, team=None, tg="Players' stats", group=None):
+    r = S.Result(WITH_EVENTS, events=EVENTS)
+    period, why = r.period_for("", tg)
+    x = S.Context(period, r.match, r.stats, r, {"G": g, "E": [], **(group or {})})
+    x.why_no_period = why
+    x.pl = {"N": name, "T": team} if name else None
+    return S.settle_outcome(g, t, p, x)[0]
+
+
+class MatchEvents(unittest.TestCase):
+    def test_scorers(self):
+        self.assertEqual(with_events(117, 833, name="Jean-Philippe Mateta", team=1), S.WIN)   # first goal
+        self.assertEqual(with_events(117, 833, name="Yeremy Pino", team=1), S.LOSE)
+        self.assertEqual(with_events(118, 834, name="Jean-Philippe Mateta", team=1), S.OPEN)  # last: own goal
+        self.assertEqual(with_events(1156, 855, name="J. Mateta", team=1), S.LOSE)            # one goal
+        self.assertEqual(with_events(737, 1444, 0.5, name="Jean-Philippe Mateta", team=1), S.WIN)
+        self.assertEqual(with_events(737, 1444, 1, name="Jean-Philippe Mateta", team=1), S.VOID)
+        self.assertEqual(with_events(2466, 2869, name="Jean-Philippe Mateta", team=1), S.LOSE)  # both halves
+        self.assertEqual(with_events(2487, 2267, 0.03, name="Jean-Philippe Mateta", team=1), S.WIN)  # to 30:00
+        self.assertEqual(with_events(765, 1505, 2.001, name="Jean-Philippe Mateta", team=1), S.WIN)  # and 2-1
+        self.assertEqual(with_events(3287, 4531, name="Jean-Philippe Mateta", team=1), S.WIN)  # + W1 + BTTS
+        self.assertEqual(with_events(160, 967), S.LOSE)                                       # nobody twice
+        self.assertEqual(with_events(160, 968), S.WIN)
+        self.assertEqual(with_events(2732, 3545, name="Dario Osorio", team=1), S.WIN)          # an assist
+        self.assertEqual(with_events(2732, 3546, name="Bryan Mbeumo", team=2), S.WIN)          # no assist
+
+    def test_who_played(self):
+        self.assertEqual(with_events(119, 5869, name="Dean Henderson", team=1), S.VOID)        # never came on
+        self.assertEqual(with_events(119, 5870, name="Dean Henderson", team=1), S.VOID)
+        self.assertEqual(with_events(3357, 4650, 1.5, name="Karl Darlow", team=2), S.VOID)     # shots, benched
+        self.assertEqual(with_events(3357, 4650, 1.5, name="Bryan Mbeumo", team=2), S.OPEN)    # shots: no figures
+        self.assertEqual(with_events(11142, 15619, name="Edward Nketiah", team=1), S.LOSE)     # substitutes count
+        self.assertEqual(with_events(119, 5869, name="Edward Nketiah", team=1), S.OPEN)        # here: the rules'
+        self.assertEqual(with_events(119, 5869, name="Somebody Else", team=1), S.OPEN)         # not in the lineups
+
+    def test_cards_and_minutes(self):
+        self.assertEqual(with_events(3201, 4365, 0.5, name="Yeremy Pino", team=1), S.WIN)      # booked
+        self.assertEqual(with_events(3349, 4640, name="Yeremy Pino", team=1), S.WIN)           # first card
+        self.assertEqual(with_events(6887, 5457, name="Bryan Mbeumo", team=2), S.LOSE)         # not sent off
+        self.assertEqual(with_events(6887, 10116), S.WIN)                                      # no sending off
+        self.assertEqual(with_events(73, 654, tg=""), S.LOSE)          # first goal by 15': it came at 23'
+        self.assertEqual(with_events(20, 389, 3, tg=""), S.LOSE)       # 3rd goal: home's own goal
+        self.assertEqual(with_events(9400, 10177, 1.035, tg="Yellow Cards"), S.WIN)  # 1st card by 35'
+        with self.assertRaises(ValueError):                                          # don't add up
+            S.Result({"score": "1:1 (1:0,0:1)"}, events=EVENTS)
+
+
 if __name__ == "__main__":
     unittest.main()
